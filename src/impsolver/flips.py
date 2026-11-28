@@ -45,14 +45,26 @@ def _binary(prob: pulp.LpProblem, name: str) -> pulp.LpVariable:
     return var
 
 
-def _cbc() -> Any:
-    """A silent CBC solver: the one bundled with PuLP < 4, else ``COIN_CMD`` (``pulp[cbc]``)."""
+def _cbc(time_limit: float | None = None, warm: bool = False) -> Any:
+    """A silent CBC solver: the one bundled with PuLP < 4, else ``COIN_CMD`` (``pulp[cbc]``).
+
+    ``time_limit`` (seconds of CPU time) and ``warm`` (start from the variables' initial values)
+    are for ``portfolio --solver mip``; the flip ILP uses neither. The limit counts CPU time, not
+    elapsed time: CBC's wall clock can run fast (one run reported 120 s "wallclock" after 2.5 s),
+    which stops the search early. CBC runs on one thread here.
+    """
+    kw: dict[str, Any] = {"msg": False, "gapRel": 0.0}
+    if warm:
+        kw["warmStart"] = True
+    if time_limit is not None:
+        kw["timeLimit"] = time_limit
+        kw["timeMode"] = "cpu"
     bundled = getattr(pulp, "PULP_CBC_CMD", None)
     if bundled is not None:  # PuLP < 4
-        solver = bundled(msg=False, gapRel=0.0)
+        solver = bundled(**kw)
     else:
         coin: Any = pulp.COIN_CMD  # untyped in PuLP 4
-        solver = coin(msg=False, gapRel=0.0)
+        solver = coin(**kw)
     if not solver.available():
         raise FlipError(
             "the ILP needs the CBC solver: reinstall with `pip install 'pulp[cbc]'`, "

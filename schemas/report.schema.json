@@ -2191,6 +2191,19 @@
       "default": {},
       "title": "Gates",
       "type": "object"
+    },
+    "solver": {
+      "default": "beam",
+      "title": "Solver",
+      "type": "string"
+    },
+    "solver_notes": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Solver Notes",
+      "type": "array"
     }
   },
   "required": [

@@ -405,21 +405,42 @@ def cmd_backtest(a: argparse.Namespace) -> int:
     return 0 if rep.ok else 1
 
 
+def _positive_seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if not value > 0:
+        raise argparse.ArgumentTypeError("must be positive")
+    return value
+
+
 def cmd_portfolio(a: argparse.Namespace) -> int:
     loaded = load_portfolio_inputs(a.file)
     for cid, prep in loaded.preps.items():
         for w in prep.warnings:
             print(f"warning: candidate {cid}: {w}", file=sys.stderr)
     # The tornado runs are only shown on the page and in JSON; skip them for plain text.
+    if a.solver == "mip" and a.exhaustive:
+        raise CliError("--exhaustive and --solver mip cannot be combined")
     r = solve_portfolio(
-        loaded, exhaustive=a.exhaustive, sensitivities=bool(a.html) or a.format == "json"
+        loaded,
+        exhaustive=a.exhaustive,
+        sensitivities=bool(a.html) or a.format == "json",
+        solver=a.solver,
+        time_limit=a.time_limit,
     )
+    for note in r.solver_notes:
+        print(f"note: {note}", file=sys.stderr)
     if a.html:
         Path(a.html).write_text(render_report(r, loaded.pf), encoding="utf-8")
         print(f"wrote {a.html}", file=sys.stderr)
 
     def text() -> str:
         out: list[str] = []
+        if a.solver == "mip":
+            how = "proved optimal by the MIP" if r.solver == "mip" else "beam search (MIP fallback)"
+            out.append(f"Solver: {how}")
         for i, p in enumerate(r.plans, 1):
             out.append(
                 f"\nPlan {i}: E[removals]={p.expected_removals:.3f}  order {' > '.join(p.order)}"
@@ -722,6 +743,19 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("portfolio", cmd_portfolio, help="schedule a portfolio of candidates")
     p.add_argument("file")
     p.add_argument("--exhaustive", action="store_true")
+    p.add_argument(
+        "--solver",
+        choices=["beam", "mip"],
+        default="beam",
+        help="beam: the default search; mip: exact mixed-integer program, falling back to beam",
+    )
+    p.add_argument(
+        "--time-limit",
+        type=_positive_seconds,
+        default=60.0,
+        metavar="SECONDS",
+        help="CPU-time limit for each MIP solve (default 60)",
+    )
     p.add_argument("--html", metavar="OUT", help="also write a self-contained HTML planning page")
 
     p = add("calibrate", cmd_calibrate, help="check alignment against known crossovers")

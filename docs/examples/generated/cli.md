@@ -200,7 +200,9 @@ options:
 ### `impsolver portfolio`
 
 ```text
-usage: impsolver portfolio [-h] [--format {text,json}] [--exhaustive] [--html OUT] file
+usage: impsolver portfolio [-h] [--format {text,json}] [--exhaustive] [--solver {beam,mip}]
+                           [--time-limit SECONDS] [--html OUT]
+                           file
 
 positional arguments:
   file
@@ -209,6 +211,9 @@ options:
   -h, --help            show this help message and exit
   --format {text,json}
   --exhaustive
+  --solver {beam,mip}   beam: the default search; mip: exact mixed-integer program, falling back
+                        to beam
+  --time-limit SECONDS  CPU-time limit for each MIP solve (default 60)
   --html OUT            also write a self-contained HTML planning page
 ```
 

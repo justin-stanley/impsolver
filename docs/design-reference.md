@@ -101,6 +101,12 @@ Senate trials one at a time; the House has k lanes; conservative time accounting
 Objective E[removals] = sum w_i*P_i over candidates finished by their deadline.
 BFS over ordered subsets with dominance pruning (same subset, value no lower, times no later). Exact up
 to exact_limit, beam above it. --exhaustive turns pruning off (test oracle).
+--solver mip (portfolio_mip.py): day-indexed MIP in PuLP/CBC over House and trial start days (House
+cap house_concurrency per day, one trial per day, positions for fatigue; House starts in trial order
+when no release or after), warm-started with the beam's best plan. Its optimum bounds every search
+plan; the trial order re-scheduled by schedule_order (or the beam plan) is reported when it reaches
+the bound. CPU --time-limit per solve (default 60). Otherwise falls back to the beam with a note
+(timeout, unreached bound, succession, P-changing roster_changes). Reports one plan.
 Dropped reasons: LOW_P, NO_FIT, EXCLUDED.
 Fatigue: _fatigued(p0,delta,m)=p0 if p0 in {0,1} or delta==0 or m==0, else sigmoid(logit(p0)-delta*m).
 P0 is the given p, or simulated once per scenario.

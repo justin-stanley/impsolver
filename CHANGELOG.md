@@ -87,6 +87,10 @@ All notable changes are listed here. The format follows
   rho ±0.2 and fatigue ±0.2, common random numbers; also `tornado` in the JSON), and
   `impsolver compare-plans A.yaml B.yaml [--html OUT]` shows two portfolios or two scenarios side
   by side; default results do not change.
+- `impsolver portfolio --solver mip [--time-limit SECONDS]` proves the best plan with a PuLP/CBC
+  MIP, falling back to the beam with a note when it cannot (time limit, succession, roster
+  changes, or a bound only reachable by running House work out of trial order); the default
+  solver is unchanged.
 
 ### Removed
 - `report.gate_paths` and `report.pivots_html`, which the Votes tab replaced.

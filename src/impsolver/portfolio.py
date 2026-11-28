@@ -896,6 +896,10 @@ class PortfolioResult(BaseModel):
     meta: contract.ReportMeta | None = None
     inputs: Portfolio | None = None
     gates: dict[str, contract.CaseGates] = {}
+    # Which solver produced the recommended plan ("beam" or "mip"), and why a requested MIP
+    # was not used (one note per search that fell back to the beam).
+    solver: str = "beam"
+    solver_notes: list[str] = []
 
 
 # ------------------------------------------------------------------- top level
@@ -1070,12 +1074,63 @@ def _left_out(ctx: Ctx, order: tuple[str, ...]) -> list[Dropped]:
     return out
 
 
-def _best_value(ctx: Ctx, exhaustive: bool) -> tuple[tuple[str, ...], float, list[Plan]]:
+SOLVERS = ("beam", "mip")
+
+
+@dataclass
+class SolverChoice:
+    """How to search: ``beam`` (the default search) or ``mip`` (see ``portfolio_mip``).
+
+    ``time_limit`` is the MIP's CPU-time limit in seconds for each search; ``notes`` collects
+    why a requested MIP fell back to the beam.
+    """
+
+    name: str = "beam"
+    time_limit: float | None = None
+    notes: list[str] = field(default_factory=list)
+
+
+def _best_value(
+    ctx: Ctx, exhaustive: bool, how: SolverChoice | None = None, label: str = ""
+) -> tuple[tuple[str, ...], float, list[Plan], str]:
+    """Recommended order, its value, the plans found and the solver that found them.
+
+    With ``how.name == "mip"`` the beam's answer is replaced only by a plan the MIP proves best;
+    otherwise the beam's answer stands and ``how.notes`` says why.
+    """
     plans = search(ctx, exhaustive)
     if has_succession(ctx):
         o, v, _ = best_with_succession(ctx, plans)
-        return o, v, plans
-    return plans[0].order, plans[0].value, plans
+    else:
+        o, v = plans[0].order, plans[0].value
+    if how is None or how.name != "mip":
+        return o, v, plans, "beam"
+    from .portfolio_mip import solve_mip  # imports this module
+
+    beam = plans[0]
+    out = solve_mip(ctx, how.time_limit, start=beam if beam.order else None)
+    where = f"{label}: " if label else ""
+    if out.status == "unsupported":
+        how.notes.append(f"{where}MIP not used: {out.note}; used the beam search")
+    elif out.status == "unreached":
+        how.notes.append(
+            f"{where}MIP bound E={out.bound:.3f} needs House work out of trial order, which "
+            f"plans built one case at a time cannot express; used the beam search "
+            f"(E={beam.value:.3f}, not proved optimal)"
+        )
+    elif out.status != "optimal" or out.plan is None:
+        how.notes.append(
+            f"{where}MIP stopped at its {how.time_limit:g} s time limit before proving a "
+            f"result; used the beam search"
+        )
+    elif out.plan.value < beam.value - 1e-9:  # never expected: every beam plan is feasible
+        how.notes.append(
+            f"{where}MIP result E={out.plan.value:.3f} is below the beam's "
+            f"E={beam.value:.3f}; used the beam search"
+        )
+    else:
+        return out.plan.order, out.plan.value, [out.plan], "mip"
+    return o, v, plans, "beam"
 
 
 def _order_value(ctx: Ctx, order: tuple[str, ...]) -> float:
@@ -1122,17 +1177,41 @@ def tornadoes(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> dict[str, Tor
 
 
 def solve(
-    loaded: Loaded, exhaustive: bool = False, joint: bool = True, sensitivities: bool = True
+    loaded: Loaded,
+    exhaustive: bool = False,
+    joint: bool = True,
+    sensitivities: bool = True,
+    solver: str = "beam",
+    time_limit: float | None = 60.0,
 ) -> PortfolioResult:
     """Best plans, the recommended order and its sensitivity.
 
     With succession rules, the recommended order is the one that is best once removals are
     allowed to change later cases; dropped reasons and sensitivity are reported for that order.
     ``sensitivities`` adds the one-notch tornado data for each scenario candidate.
+
+    ``solver="mip"`` runs the beam search and then the exact program of ``portfolio_mip``
+    (warm-started with the beam's best plan, ``time_limit`` CPU seconds per search) for the plan,
+    each sensitivity row and each what-if setting. It reports the single plan proved best, and
+    keeps the beam's answer, with a note in ``solver_notes``, wherever the program times out,
+    cannot model the portfolio or cannot prove a plan optimal.
     """
+    if solver not in SOLVERS:
+        raise PortfolioError(f"unknown solver {solver!r}; expected one of {', '.join(SOLVERS)}")
+    if solver == "mip" and exhaustive:
+        raise PortfolioError("--exhaustive and --solver mip cannot be combined")
+    if time_limit is not None and time_limit <= 0:
+        raise PortfolioError("time limit must be positive")
+    how = SolverChoice(solver, time_limit)
     pf, p0, p0e = loaded.pf, loaded.p0, loaded.p0_epochs
     ctx, dropped = make_ctx(pf, p0, p0e=p0e)
-    order, _, plans = _best_value(ctx, exhaustive)
+    if solver == "mip":
+        from .portfolio_mip import unsupported
+
+        why = unsupported(ctx)
+        if why is not None:  # say it once rather than for every sensitivity row
+            how = SolverChoice("beam", time_limit, [f"MIP not used: {why}; used the beam search"])
+    order, _, plans, used = _best_value(ctx, exhaustive, how)
     dropped += _left_out(ctx, order)
     tops: list[PlanOut] = []
     seen: set[tuple[str, ...]] = set()
@@ -1149,7 +1228,7 @@ def solve(
         )
         if len(tops) >= pf.top:
             break
-    sens = sensitivity(pf, p0, order, exhaustive, p0e)
+    sens = sensitivity(pf, p0, order, exhaustive, p0e, how)
     res = PortfolioResult(
         plans=tops,
         dropped=dropped,
@@ -1162,6 +1241,7 @@ def solve(
         gate_paths=loaded.gates,
         pivots=deterministic_articles(loaded),
         labels={cid: prep.scenario.target.name for cid, prep in loaded.preps.items()},
+        solver=used,
     )
     if has_succession(ctx):
         v, tree = evaluate_branching(ctx, order)
@@ -1170,7 +1250,8 @@ def solve(
         res.removals_dist = removals_dist(loaded, ctx, order)
     if sensitivities:
         res.tornado = tornadoes(loaded, ctx, order)
-        res.what_if = what_if_rows(pf, p0, order, exhaustive, p0e)
+        res.what_if = what_if_rows(pf, p0, order, exhaustive, p0e, how)
+    res.solver_notes = how.notes
     contract.extend(res, loaded, ctx, order, exhaustive)
     return res
 
@@ -1181,8 +1262,12 @@ def sensitivity(
     base: tuple[str, ...],
     exhaustive: bool,
     p0e: dict[str, list[float]] | None = None,
+    how: SolverChoice | None = None,
 ) -> list[SensRow]:
-    """Regret of keeping ``base`` when fatigue or durations differ from the inputs."""
+    """Regret of keeping ``base`` when fatigue or durations differ from the inputs.
+
+    ``how`` picks the solver for each row's best value (see ``_best_value``).
+    """
     rows: list[SensRow] = []
     cases: list[tuple[str, float, float]] = [
         (f"fatigue delta {d:+.1f}", d, 1.0) for d in SENS_DELTAS
@@ -1190,7 +1275,7 @@ def sensitivity(
     cases += [(f"durations x{s}", pf.fatigue_delta, s) for s in SENS_SCALES]
     for label, d, s in cases:
         ctx, _ = make_ctx(pf, p0, d, s, p0e)
-        _, best, _ = _best_value(ctx, exhaustive)
+        _, best, _, _ = _best_value(ctx, exhaustive, how, label)
         base_v = _order_value(ctx, base)
         regret = max(0.0, best - base_v)
         slots = [s.model_copy() for s in schedule_order(ctx, base).slots]
@@ -1214,8 +1299,12 @@ def what_if_rows(
     base: tuple[str, ...],
     exhaustive: bool,
     p0e: dict[str, list[float]] | None = None,
+    how: SolverChoice | None = None,
 ) -> list[SensRow]:
-    """The recommended order under other lane and Saturday settings, and each neighbour swap."""
+    """The recommended order under other lane and Saturday settings, and each neighbour swap.
+
+    ``how`` picks the solver for each setting's best value (see ``_best_value``).
+    """
     k = pf.house_concurrency
     sat = pf.calendar.trial_saturdays
     variants: list[tuple[str, Portfolio, int | None]] = []
@@ -1230,7 +1319,7 @@ def what_if_rows(
     rows: list[SensRow] = []
     for label, alt, n_lanes in variants:
         ctx, _ = make_ctx(alt, p0, p0e=p0e)
-        _, best, _ = _best_value(ctx, exhaustive)
+        _, best, _, _ = _best_value(ctx, exhaustive, how, label)
         base_v = _order_value(ctx, base)
         regret = max(0.0, best - base_v)
         slots = [s.model_copy() for s in schedule_order(ctx, base).slots]
