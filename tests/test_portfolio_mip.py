@@ -78,14 +78,14 @@ def agrees_with(ctx: Ctx, exact: Plan, out: MipOutcome) -> None:
     assert out.warm or not exact.order  # every search plan maps onto the program's variables
     assert out.plan is not None
     if out.status == "optimal":
-        assert out.bound is not None and out.plan.value >= out.bound - 1e-9
+        assert out.bound is not None and out.plan.value >= out.bound - portfolio_mip.TOL
         assert abs(out.plan.value - exact.value) < 1e-9
         # A plan of the search's own kind: re-scheduling its order gives the same value.
         assert abs(schedule_order(ctx, out.plan.order).value - out.plan.value) < 1e-9
         check(ctx, out.plan)
     elif out.status == "unreached":  # the caller keeps the beam, with a note
         assert not monotone_house(ctx)
-        assert out.bound is not None and out.bound > exact.value + 1e-9
+        assert out.bound is not None and out.bound > exact.value + portfolio_mip.TOL
     else:  # stopped at the time limit: the caller keeps the beam, with a note
         assert out.status == "time_limit" and out.plan is exact
 
@@ -110,7 +110,7 @@ def committee_portfolios(draw: st.DrawFn) -> Any:
             floor = 0 if kind == "no_floor" else draw(st.integers(1, 4))
             cand = cand.model_copy(update={"senate_committee": True, "committee_floor_days": floor})
         cands.append(cand)
-    return p.model_copy(update={"candidates": cands})
+    return p.model_copy(update={"candidates": cands, "trial_carryover": draw(st.booleans())})
 
 
 @settings(max_examples=12, deadline=None)
@@ -267,6 +267,45 @@ def test_fallback_to_beam_with_a_note(
     # The plan, each sensitivity row and each what-if setting (one lane, three lanes, Saturdays).
     assert len(r.solver_notes) == 10
     assert expect in r.solver_notes[0] and r.solver_notes[1].startswith("fatigue delta -0.2: ")
+
+
+def test_no_floor_committee_case_without_a_deadline_under_carryover() -> None:
+    """Its deadline is the far-future sentinel; the trial-day table must not overflow."""
+    p = pf(
+        [c("a", 0.5), c("z", 0.6, senate_committee=True, committee_floor_days=0)],
+        trial_carryover=True,
+    )
+    r = solve(_loaded(p), solver="mip", sensitivities=False)
+    assert r.solver == "mip" and r.solver_notes == []
+    assert r.plans[0].expected_removals == pytest.approx(1.1)
+
+
+def test_a_program_stricter_than_the_search_is_not_proved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """If the program ever left out a plan the search can build, nothing would be proved."""
+    p = pf(SMALL, deadline="2027-05-28", fatigue_delta=0.2)
+    real = portfolio_mip._tables
+
+    def drop_one(ctx: Ctx) -> Any:
+        tabs = real(ctx)
+        tabs.pop(sorted(tabs)[0])
+        return tabs
+
+    monkeypatch.setattr(portfolio_mip, "_tables", drop_one)
+    ctx = _ctx(p)
+    beam = search(ctx)[0]
+    assert solve_mip(ctx, 60, start=beam).status == "model_error"
+    r = solve(_loaded(p), solver="mip", time_limit=60, sensitivities=False)
+    assert r.solver == "beam" and "stricter than the search" in r.solver_notes[0]
+
+
+def test_stopped_without_a_time_limit_note(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake(ctx: Ctx, time_limit: float | None = None, start: Plan | None = None) -> MipOutcome:
+        return MipOutcome("time_limit", None)
+
+    monkeypatch.setattr(portfolio_mip, "solve_mip", fake)
+    p = pf(SMALL, deadline="2027-05-28")
+    r = solve(_loaded(p), solver="mip", time_limit=None, sensitivities=False)
+    assert r.solver_notes[0] == "MIP stopped before proving a result; used the beam search"
 
 
 def test_solver_arguments_are_checked() -> None:

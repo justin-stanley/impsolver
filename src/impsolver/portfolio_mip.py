@@ -44,7 +44,9 @@ from .portfolio import (
     schedule_order,
 )
 
-TOL = 1e-9
+# CBC's integrality and cutoff tolerances leave an incumbent up to about 1e-5 below the true
+# optimum, so a plan within TOL of the bound counts as reaching it.
+TOL = 1e-5
 
 
 @dataclass
@@ -54,9 +56,11 @@ class MipOutcome:
     ``status`` is ``optimal`` (``plan`` is proved best among the plans the search can build),
     ``unreached`` (the program proved a bound ``bound`` that no plan built one case at a time was
     found to reach; ``plan`` is the best such plan seen, not proved optimal), ``time_limit`` (the
-    solver stopped before proving anything; ``plan`` is the best plan seen, if any) or
-    ``unsupported`` (``note`` says why). ``warm`` says whether the starting plan was passed to the
-    solver as its first solution.
+    solver stopped before proving anything; ``plan`` is the best plan seen, if any),
+    ``unsupported`` (``note`` says why) or ``model_error`` (the program is stricter than the
+    search: a plan the search built beats its optimum, or the starting plan did not map onto
+    it; ``plan`` is the best plan seen, not proved optimal). ``warm`` says whether the starting
+    plan was passed to the solver as its first solution.
     """
 
     status: str
@@ -188,7 +192,7 @@ def _tables(ctx: Ctx) -> dict[str, _Cand]:
                     break
                 trial.append((d, end.toordinal()))
         else:  # a committee case with no floor days holds no Senate time (see ``place``)
-            last = min(cap_o, (dl + dt.timedelta(days=1)).toordinal())
+            last = min(cap_o, dl.toordinal() + 1)
             trial = [(d, d - 1) for d in range(first, last + 1)]
         if not trial:
             continue
@@ -398,7 +402,12 @@ def solve_mip(ctx: Ctx, time_limit: float | None = None, start: Plan | None = No
     plan = schedule_order(ctx, trials)
     if start is not None and start.value > plan.value + TOL:
         plan = start
-    status = "optimal" if plan.value >= bound - TOL else "unreached"
+    if (start is not None and not warm) or plan.value > bound + TOL:
+        status = "model_error"  # U is not an upper bound, so nothing here is proved
+    elif plan.value >= bound - TOL:
+        status = "optimal"
+    else:
+        status = "unreached"
     return MipOutcome(status, plan, bound=bound, seconds=secs, warm=warm, size=size, schedule=sched)
 
 

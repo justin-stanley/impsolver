@@ -1118,11 +1118,15 @@ def _best_value(
             f"time was found to reach (the program can run House work out of trial order); "
             f"used the beam search (E={beam.value:.3f}, not proved optimal)"
         )
-    elif out.status != "optimal" or out.plan is None:
+    elif out.status == "model_error":
         how.notes.append(
-            f"{where}MIP stopped at its {how.time_limit:g} s time limit before proving a "
-            f"result; used the beam search"
+            f"{where}MIP program is stricter than the search (its optimum E={out.bound:.3f} "
+            f"is below a plan the search built); used the beam search (E={beam.value:.3f}, not "
+            f"proved optimal). Please report this as a bug"
         )
+    elif out.status != "optimal" or out.plan is None:
+        limit = "" if how.time_limit is None else f" at its {how.time_limit:g} s time limit"
+        how.notes.append(f"{where}MIP stopped{limit} before proving a result; used the beam search")
     elif out.plan.value < beam.value - 1e-9:  # never expected: every beam plan is feasible
         how.notes.append(
             f"{where}MIP result E={out.plan.value:.3f} is below the beam's "
