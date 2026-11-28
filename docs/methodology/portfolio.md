@@ -35,6 +35,63 @@ another is at least as valuable and frees the House and Senate no later. A plan 
 when even an optimistic bound cannot reach the current top plans. Up to 10 eligible cases the
 search is exact; above that a beam keeps the 4,096 best partial plans.
 
+### Exact solver (`--solver mip`)
+
+`impsolver portfolio FILE --solver mip` also solves the portfolio as a mixed-integer program
+(PuLP with CBC). It is meant for portfolios above `exact_limit`, where the search is a beam and
+its answer is not proved best. For every candidate the program chooses whether to try it, the day
+its House phase starts and the day its trial starts. The constraints are:
+
+- at most `house_concurrency` House phases on any day;
+- one trial at a time;
+- releases, deadlines, `after`, `excludes` and Senate committees, on the same working-day
+  calendars as the search. A committee case with no floor days holds no Senate time, but, as in
+  the search, it starts only once the floor is free.
+
+With fatigue, each tried case gets a position (its attempt number) that follows the order of the
+trial starts.
+
+Every plan the search can build is a solution of the program, so the program's optimum is an
+upper bound on any plan the search could find, even with `--exhaustive`. The program is looser
+than the search in one way: it can run House work out of trial order, which a plan built one
+case at a time cannot. Without releases or `after`, the search's House starts always follow the
+trial order, so the program requires the same, and its optimum is exactly the search's.
+
+The reported plan is always one the search could have built. impsolver re-schedules the
+program's trial order one case at a time, keeps that or the beam's plan, whichever is better,
+and reports it as proved best only when it reaches the program's optimum. A plan proved best this
+way equals the exhaustive search's best value. The tests check this against `--exhaustive` on
+random portfolios.
+
+How it runs:
+
+- The beam search runs first, and its best plan is the program's starting solution.
+- Each solve has a CPU-time limit, `--time-limit SECONDS` (default 60). CPU time is used because
+  CBC's wall clock can run fast when the machine sleeps.
+- The plan, the six sensitivity rows and the three what-if settings are solved separately, so a
+  run can take up to ten times the limit.
+- Only the single proved-best plan is reported, not the top `top` plans.
+- `--exhaustive` cannot be combined with `--solver mip`.
+
+impsolver keeps the beam search's answer, prints a `note:` on stderr and lists the note in
+`solver_notes` in the JSON when:
+
+- the solver stops at its time limit before proving a result;
+- no plan built one case at a time was found to reach the program's optimum. This happens when
+  the optimum needs House work out of trial order, or above `exact_limit` when the beam missed
+  the plan that reaches it. The beam's plan is then not proved best;
+- the portfolio has succession rules, or roster changes that change a case's P, which the
+  program does not model;
+- the program's result is below the beam's (a safeguard that should never trigger).
+
+`solver` in the JSON says which method produced the recommended plan.
+
+The program uses one variable per candidate and possible start day, so its size grows with the
+window, and fatigue makes it much harder to prove. In testing, 16 candidates over a three-month
+window were proved in seconds; over two years (the 16-candidate test portfolio) CBC did not
+finish within the limit and impsolver fell back to the beam. Use it for short windows or for
+checking the beam on a hard portfolio; the default solver is unchanged.
+
 ## Seat changes
 
 A portfolio can list dated changes to who holds a seat, such as a resignation, a death, or a
