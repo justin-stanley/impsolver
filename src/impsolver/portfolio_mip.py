@@ -307,10 +307,26 @@ def solve_mip(ctx: Ctx, time_limit: float | None = None, start: Plan | None = No
     for terms in trows.values():
         if len(terms) > 1:
             prob += pulp.lpSum(terms) <= 1
+    # A committee case with no floor days holds no Senate time, but ``place`` still starts it only
+    # once the floor is free: on its day d no other trial may be running that started before d
+    # (one that starts on d may follow it).
+    zdays = sorted({r[0] for t in tabs.values() if not t.trial_days for r in t.trial})
+    if zdays:
+        running: dict[int, list[Any]] = {d: [] for d in zdays}
+        for cid in ids:
+            if tabs[cid].trial_days:
+                for rt, v in zip(tabs[cid].trial, tz[cid], strict=True):
+                    _cover(running, zdays, rt[0] + 1, rt[1], v)
+        for cid in ids:
+            if not tabs[cid].trial_days:
+                for rt, v in zip(tabs[cid].trial, tz[cid], strict=True):
+                    if running[rt[0]]:
+                        prob += v + pulp.lpSum(running[rt[0]]) <= 1
     # Value. With fatigue P depends on the position (the number of earlier trials): each tried
     # case takes one position, positions fill from 0 up, and position k's trial start day S[k]
-    # never comes before position k - 1's. When the search's House starts follow the trial order
-    # (``monotone_house``), position k's House start day H[k] never comes before k - 1's either.
+    # never comes before position k - 1's (and is later when k - 1 holds the floor). When the
+    # search's House starts follow the trial order (``monotone_house``), position k's House
+    # start day H[k] never comes before k - 1's either.
     n = len(ids)
     monotone = monotone_house(ctx)
     pos: dict[str, list[pulp.LpVariable]] = {}
@@ -340,7 +356,10 @@ def solve_mip(ctx: Ctx, time_limit: float | None = None, start: Plan | None = No
             prob += used <= 1
             if m + 1 < n:
                 prob += pulp.lpSum(pos[cid][m + 1] for cid in ids) <= used
-                prob += slot_day[m + 1] - slot_day[m] >= 0
+                # A trial that holds the floor ends before the next one starts; one with no
+                # floor days may share its day with the trial that follows it.
+                held = pulp.lpSum(pos[cid][m] for cid in ids if tabs[cid].trial_days)
+                prob += slot_day[m + 1] - slot_day[m] - held >= 0
                 if monotone:
                     prob += house_day[m + 1] - house_day[m] >= 0
     prob += pulp.lpSum(objective)
@@ -370,7 +389,8 @@ def solve_mip(ctx: Ctx, time_limit: float | None = None, start: Plan | None = No
                 dt.date.fromordinal(ts + base),
                 dt.date.fromordinal(te + base),
             )
-    trials = tuple(sorted(sched, key=lambda c: (sched[c][2], rank(c), c)))
+    # On a shared day a case with no floor days goes first (see above).
+    trials = tuple(sorted(sched, key=lambda c: (sched[c][2], rank(c), bool(tabs[c].trial_days), c)))
     # The proved optimum, recomputed from the chosen cases and their positions.
     bound = sum(
         ctx.cands[c].weight * _fatigued(ctx.p0[c], ctx.delta, i) for i, c in enumerate(trials)

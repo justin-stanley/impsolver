@@ -45,7 +45,8 @@ its House phase starts and the day its trial starts. The constraints are:
 - at most `house_concurrency` House phases on any day;
 - one trial at a time;
 - releases, deadlines, `after`, `excludes` and Senate committees, on the same working-day
-  calendars as the search.
+  calendars as the search. A committee case with no floor days holds no Senate time, but, as in
+  the search, it starts only once the floor is free.
 
 With fatigue, each tried case gets a position (its attempt number) that follows the order of the
 trial starts.
@@ -76,8 +77,9 @@ impsolver keeps the beam search's answer, prints a `note:` on stderr and lists t
 `solver_notes` in the JSON when:
 
 - the solver stops at its time limit before proving a result;
-- the program's optimum needs House work out of trial order, so no plan the search can build was
-  shown to reach it (the beam's plan is then not proved best);
+- no plan built one case at a time was found to reach the program's optimum. This happens when
+  the optimum needs House work out of trial order, or above `exact_limit` when the beam missed
+  the plan that reaches it. The beam's plan is then not proved best;
 - the portfolio has succession rules, or roster changes that change a case's P, which the
   program does not model;
 - the program's result is below the beam's (a safeguard that should never trigger).

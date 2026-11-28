@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from impsolver import portfolio_mip
 from impsolver.cli import main
@@ -96,6 +97,53 @@ def test_mip_matches_exhaustive_search(p: Any) -> None:
     ctx = _ctx(p)
     exact = search(ctx, exhaustive=True)[0]
     agrees_with(ctx, exact, solve_mip(ctx, 60, start=exact if exact.order else None))
+
+
+@st.composite
+def committee_portfolios(draw: st.DrawFn) -> Any:
+    """``portfolios()`` with some cases sent to a Senate committee, some with no floor days."""
+    p = draw(portfolios())
+    cands = []
+    for cand in p.candidates:
+        kind = draw(st.sampled_from(["floor", "floor", "committee", "no_floor"]))
+        if kind != "floor":
+            floor = 0 if kind == "no_floor" else draw(st.integers(1, 4))
+            cand = cand.model_copy(update={"senate_committee": True, "committee_floor_days": floor})
+        cands.append(cand)
+    return p.model_copy(update={"candidates": cands})
+
+
+@settings(max_examples=12, deadline=None)
+@given(committee_portfolios())
+def test_mip_matches_exhaustive_search_with_committees(p: Any) -> None:
+    ctx = _ctx(p)
+    exact = search(ctx, exhaustive=True)[0]
+    agrees_with(ctx, exact, solve_mip(ctx, 60, start=exact if exact.order else None))
+
+
+def test_a_case_with_no_floor_days_waits_for_the_floor() -> None:
+    """It holds no Senate time but cannot start while another trial runs (``place``)."""
+    p = pf(
+        [
+            c("a", 0.5, h=5, s=30),
+            c(
+                "z",
+                0.95,
+                h=5,
+                s=1,
+                senate_committee=True,
+                committee_floor_days=0,
+                deadline="2027-02-01",
+            ),
+        ],
+        house_concurrency=2,
+        fatigue_delta=0.5,
+    )
+    ctx = _ctx(p)
+    exact = search(ctx, exhaustive=True)[0]
+    out = solve_mip(ctx, 60, start=exact)
+    assert out.status == "optimal" and exact.order == ("z", "a")
+    agrees_with(ctx, exact, out)
 
 
 @pytest.mark.parametrize("seed", range(12))
@@ -193,7 +241,7 @@ def test_unsupported_portfolios_fall_back_once() -> None:
     ("outcome", "expect"),
     [
         ("timeout", "time limit before proving"),
-        ("unreached", "out of trial order"),
+        ("unreached", "was found to reach"),
         ("worse", "below the beam"),
     ],
 )

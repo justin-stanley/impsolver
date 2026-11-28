@@ -1114,9 +1114,9 @@ def _best_value(
         how.notes.append(f"{where}MIP not used: {out.note}; used the beam search")
     elif out.status == "unreached":
         how.notes.append(
-            f"{where}MIP bound E={out.bound:.3f} needs House work out of trial order, which "
-            f"plans built one case at a time cannot express; used the beam search "
-            f"(E={beam.value:.3f}, not proved optimal)"
+            f"{where}MIP proved a bound E={out.bound:.3f} that no plan built one case at a "
+            f"time was found to reach (the program can run House work out of trial order); "
+            f"used the beam search (E={beam.value:.3f}, not proved optimal)"
         )
     elif out.status != "optimal" or out.plan is None:
         how.notes.append(
