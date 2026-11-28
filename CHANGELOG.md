@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
+A planning page for portfolios, an exact portfolio solver, more historical validation, and
+inputs from new rosters and outside scores.
+
 ### Added
 - The `compare-plans --html` page reuses the planning page's drawings: each portfolio side shows
   its recommended order on the lane calendar, and each scenario side shows every gate's counted
@@ -99,8 +104,9 @@ All notable changes are listed here. The format follows
 - Lane calendars label weeks when the displayed window spans fewer than 60 days.
 - `portfolio` with succession rules: after each trigger's verdict, every branch re-orders the cases
   not yet started (all orders when at most 6 remain); a case already started stays in the plan
-  with its House start. The decision tree shows each branch's order. Expected removals with succession can rise and the recommended
-  order can change; portfolios without succession rules are unchanged.
+  with its House start. The decision tree shows each branch's order. Expected removals with
+  succession can rise and the recommended order can change; portfolios without succession rules
+  are unchanged.
 - `backtest` scores completion per case (a conviction on any article completes it) instead of per
   article, adds a case-level line to `path_checks`, and fails a fixture with no required-stage vote.
 - The ILP runs on PuLP 4 (`pulp[cbc]>=2.9,<5`; CBC now comes from the `cbcbox` wheel). Flip and
@@ -119,13 +125,12 @@ All notable changes are listed here. The format follows
   every tab, in light and dark, and with scripts off: the plan picker is a labelled group of
   toggle buttons instead of buttons with a tab state and no tab role, regions that scroll
   sideways take keyboard focus, and the sensitivity table's last column has a heading.
-
-- Review fixes for PR #13: the planning page's pivot list uses the same article as its gate-path
+- The planning page's pivot list uses the same article as its gate-path
   row; `gate_correlation` keeps the bloc swing fixed across gates so national and portfolio-shared
   swings stay shared; a multi-article candidate is simulated once per article; `attendance: random`
   with no absence rates warns; `evaluate` and `flips` note that they use fixed attendance; CBC runs
   with a zero gap on every PuLP version.
-- Review fixes for PR #14: `compare-plans` and the tornado charts use the P0 of the roster in
+- `compare-plans` and the tornado charts use the P0 of the roster in
   force at each trial; `evaluate` widens its bounds for range and Beta priors when a defection
   prior is set; warnings from later rosters are reported; `compare-plans` scenario rows use point
   priors throughout; `score` lists alignment weights per chamber. `roster_changes` now accepts

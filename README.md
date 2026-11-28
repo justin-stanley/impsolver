@@ -44,7 +44,7 @@ case. Every probability is an input you supply. The examples use placeholder off
 Requires Python 3.12 or later (CI tests 3.12 and 3.13). Runs offline.
 
 ```bash
-pip install "git+https://github.com/justin-stanley/impsolver@v0.1.0"
+pip install "git+https://github.com/justin-stanley/impsolver@v0.2.0"
 ```
 
 impsolver is not on PyPI yet. The CBC solver installs with PuLP's `cbc` extra on macOS, Linux and

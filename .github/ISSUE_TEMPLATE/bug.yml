@@ -21,7 +21,7 @@ body:
     id: version
     attributes:
       label: impsolver version and Python version
-      placeholder: "impsolver 0.1.0, Python 3.12.7, macOS 15"
+      placeholder: "impsolver 0.2.0, Python 3.12.7, macOS 15"
     validations:
       required: true
   - type: checkboxes
