@@ -577,6 +577,18 @@
           ],
           "default": null,
           "title": "Rank Pivot"
+        },
+        "presiding_officer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Presiding Officer"
         }
       },
       "required": [
