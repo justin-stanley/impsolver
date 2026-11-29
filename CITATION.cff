@@ -5,8 +5,8 @@ type: software
 authors:
   - family-names: Stanley
     given-names: Justin
-version: 0.1.0
-date-released: 2026-11-27
+version: 0.2.0
+date-released: 2026-11-28
 license: MIT
 references:
   - type: database
