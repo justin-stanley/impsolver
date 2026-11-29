@@ -85,8 +85,8 @@ options:
 
 ```text
 usage: impsolver flips [-h] [--format {text,json}] [--gate GATE] [--path PATH] [--article ARTICLE]
-                       [--ilp] [--greedy] [--constraint BLOC<=N] [--exclude ID] [--allow-absence]
-                       [--absence-cost ABSENCE_COST] [--per-gate-stance]
+                       [--ilp] [--greedy] [--constraint [CHAMBER:]BLOC<=N] [--exclude ID]
+                       [--allow-absence] [--absence-cost ABSENCE_COST] [--per-gate-stance]
                        scenario
 
 positional arguments:
@@ -100,7 +100,9 @@ options:
   --article ARTICLE
   --ilp                 exact ILP (the default; kept for scripts)
   --greedy              fast greedy heuristic instead of the ILP
-  --constraint BLOC<=N
+  --constraint [CHAMBER:]BLOC<=N
+                        cap changes in a bloc: R<=5 counts both chambers, house:R<=5 or
+                        senate:R<=5 one
   --exclude ID
   --allow-absence
   --absence-cost ABSENCE_COST

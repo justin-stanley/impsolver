@@ -78,7 +78,8 @@ A party prior or override may be a range `{low, high}` or `{beta: [a, b]}` (see
     exact. When solutions have the same count and secondary costs within about `TIE_EPS` (1e-6),
     which members are listed, and at which gates under `--per-gate-stance` (every gate flip costs
     the same), can depend on the CBC build.
-- Constraints `BLOC<=N` and `--exclude`. Report INFEASIBLE. Absences are labelled
+- Constraints `BLOC<=N` (both chambers together), `house:BLOC<=N` and `senate:BLOC<=N` (one
+  chamber), and `--exclude`. Report INFEASIBLE. Absences are labelled
   "procedural sensitivity, not a recommendation".
 
 ## Monte Carlo

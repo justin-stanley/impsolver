@@ -686,7 +686,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--article")
     p.add_argument("--ilp", action="store_true", help="exact ILP (the default; kept for scripts)")
     p.add_argument("--greedy", action="store_true", help="fast greedy heuristic instead of the ILP")
-    p.add_argument("--constraint", action="append", default=[], metavar="BLOC<=N")
+    p.add_argument(
+        "--constraint",
+        action="append",
+        default=[],
+        metavar="[CHAMBER:]BLOC<=N",
+        help="cap changes in a bloc: R<=5 counts both chambers, house:R<=5 or senate:R<=5 one",
+    )
     p.add_argument("--exclude", action="append", default=[], metavar="ID")
     p.add_argument("--allow-absence", action="store_true")
     p.add_argument("--absence-cost", type=float, default=1.0)

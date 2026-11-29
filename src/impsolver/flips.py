@@ -88,16 +88,35 @@ def _optimal(solved: Any) -> bool:
     return bool(solved.has_solution) and solved.status in ok
 
 
-def parse_constraints(specs: list[str]) -> dict[str, int]:
-    """Parse 'BLOC<=N' strings. When a bloc appears twice, the tightest bound wins."""
-    out: dict[str, int] = {}
+Cap = tuple[str | None, str]  # (chamber, or None for both chambers together; bloc)
+
+
+def parse_constraints(specs: list[str]) -> dict[Cap, int]:
+    """Parse ``BLOC<=N`` (both chambers together) and ``house:BLOC<=N`` / ``senate:BLOC<=N``.
+
+    Keys are ``(chamber, bloc)`` with chamber ``None`` for a combined cap. When the same cap
+    appears twice, the tightest bound wins.
+    """
+    out: dict[Cap, int] = {}
     for s in specs:
-        m = re.fullmatch(r"\s*([A-Za-z0-9_\-]+)\s*<=\s*(\d+)\s*", s)
+        m = re.fullmatch(
+            r"\s*(?:(house|senate)\s*:\s*)?([A-Za-z0-9_\-]+)\s*<=\s*(\d+)\s*", s, re.IGNORECASE
+        )
         if not m:
-            raise FlipError(f"bad constraint {s!r}; expected BLOC<=N")
-        bloc, n = m.group(1), int(m.group(2))
-        out[bloc] = min(n, out.get(bloc, n))
+            raise FlipError(f"bad constraint {s!r}; expected BLOC<=N or house:BLOC<=N")
+        ch = m.group(1).lower() if m.group(1) else None
+        key, n = (ch, m.group(2)), int(m.group(3))
+        out[key] = min(n, out.get(key, n))
     return out
+
+
+def _cap_name(key: Cap) -> str:
+    return f"{key[0]}:{key[1]}" if key[0] else key[1]
+
+
+def _capped(caps: dict[Cap, int], used: dict[Cap, int], chamber: str, bloc: str) -> bool:
+    """True when one more change in ``bloc`` and ``chamber`` would break a cap."""
+    return any(k in caps and used.get(k, 0) >= caps[k] for k in ((None, bloc), (chamber, bloc)))
 
 
 @dataclass
@@ -177,7 +196,8 @@ def find_flips(
         path_name: ``"A"`` or ``"B"``.
         gate: Solve one gate only (for example ``"S2"``); defaults to every required gate.
         method: ``"ilp"`` (exact, default) or ``"greedy"``.
-        constraints: Caps such as ``"R<=5"``; the tightest cap per bloc wins.
+        constraints: Caps such as ``"R<=5"`` (both chambers together) or ``"senate:R<=5"``;
+            the tightest bound per cap wins.
         exclude: Member ids that may not change.
         allow_absence: Also consider members being absent (ILP only). Reported as procedural
             sensitivity, never as a recommendation.
@@ -196,7 +216,8 @@ def find_flips(
     gate_ids = [s.id for s in stages]
     ids = {m.id for d in data for m in d.members}
     all_ids = {m.id for b in prep.comp.bodies.values() for m in b.roster}
-    blocs = {m.bloc for d in data for m in d.members}
+    blocs: set[Cap] = {(None, m.bloc) for d in data for m in d.members}
+    blocs |= {(d.chamber, m.bloc) for d in data for m in d.members}
     missing = sorted(excl - all_ids)
     if missing:
         raise FlipError(f"--exclude: unknown member id(s) {', '.join(missing)}")
@@ -205,7 +226,8 @@ def find_flips(
         prep.warnings.append(f"--exclude: {', '.join(absent)} not voting in the gates solved")
     bad_caps = sorted(set(caps) - blocs)
     if bad_caps:
-        raise FlipError(f"constraint: unknown bloc(s) {', '.join(bad_caps)} in the gates solved")
+        names = ", ".join(_cap_name(k) for k in sorted(bad_caps, key=_cap_name))
+        raise FlipError(f"constraint: unknown bloc(s) {names} in the gates solved")
 
     already = all(
         _wins(st, int(d.base[g].sum()), len(d.members), 0, d)
@@ -228,10 +250,10 @@ def find_flips(
 
 
 def _greedy(
-    art: str, gate_ids: list[str], data: list[_ChamberData], caps: dict[str, int], excl: set[str]
+    art: str, gate_ids: list[str], data: list[_ChamberData], caps: dict[Cap, int], excl: set[str]
 ) -> FlipResult:
     chosen: list[FlipMember] = []
-    used: dict[str, int] = {}
+    used: dict[Cap, int] = {}
     for d in data:
         flipped: set[int] = set()
         for g, st in enumerate(d.stages):
@@ -245,7 +267,7 @@ def _greedy(
                     m = d.members[i]
                     if d.base[g, i] or i in flipped or m.id in excl:
                         continue
-                    if m.bloc in caps and used.get(m.bloc, 0) >= caps[m.bloc]:
+                    if _capped(caps, used, d.chamber, m.bloc):
                         continue
                     best = i
                     break
@@ -260,7 +282,8 @@ def _greedy(
                         members=[],
                     )
                 flipped.add(best)
-                used[d.members[best].bloc] = used.get(d.members[best].bloc, 0) + 1
+                for k in ((None, d.members[best].bloc), (d.chamber, d.members[best].bloc)):
+                    used[k] = used.get(k, 0) + 1
         for i in sorted(flipped, key=lambda i: d.members[i].id):
             m = d.members[i]
             chosen.append(
@@ -289,7 +312,7 @@ def _ilp(
     art: str,
     gate_ids: list[str],
     data: list[_ChamberData],
-    caps: dict[str, int],
+    caps: dict[Cap, int],
     excl: set[str],
     allow_absence: bool,
     absence_cost: float,
@@ -297,7 +320,7 @@ def _ilp(
 ) -> FlipResult:
     prob = pulp.LpProblem("flips", pulp.LpMinimize)
     objective: list[pulp.LpAffineExpression] = []
-    bloc_terms: dict[str, list[pulp.LpAffineExpression]] = {}
+    bloc_terms: dict[Cap, list[pulp.LpAffineExpression]] = {}
     records: list[
         tuple[
             _ChamberData,
@@ -341,12 +364,14 @@ def _ilp(
             if y is not None:
                 cost = float(np.mean(1.0 - d.p[needs, i]))
                 objective.append((CHANGE_WEIGHT + cost + TIE_EPS * rank) * y)
-                bloc_terms.setdefault(m.bloc, []).append(1 * y)
+                for k in ((None, m.bloc), (d.chamber, m.bloc)):
+                    bloc_terms.setdefault(k, []).append(1 * y)
             if a is not None:
                 objective.append(
                     (CHANGE_WEIGHT * absence_cost + ABSENCE_PENALTY + TIE_EPS * rank) * a
                 )
-                bloc_terms.setdefault(m.bloc, []).append(1 * a)
+                for k in ((None, m.bloc), (d.chamber, m.bloc)):
+                    bloc_terms.setdefault(k, []).append(1 * a)
             records.append((d, i, xg, y, a))
         n_absent = pulp.lpSum(absent_terms) if absent_terms else 0
         sworn = d.seats - d.vacancies
@@ -365,9 +390,9 @@ def _ilp(
                 prob += rule.q * pro >= rule.p * voting
             else:
                 prob += rule.q * pro >= rule.p * membership_base(rule, d.seats, d.vacancies)
-    for bloc, terms in bloc_terms.items():
-        if bloc in caps:
-            prob += pulp.lpSum(terms) <= caps[bloc]
+    for key, terms in bloc_terms.items():
+        if key in caps:
+            prob += pulp.lpSum(terms) <= caps[key]
     prob += pulp.lpSum(objective)
     if not _optimal(prob.solve(_cbc())):
         return FlipResult(
