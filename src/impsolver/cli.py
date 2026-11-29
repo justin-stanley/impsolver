@@ -44,6 +44,7 @@ from .model import (
     Scenario,
 )
 from .paths import PathError, path_for
+from .policy import off_note as policy_off_note
 from .portfolio import (
     PortfolioError,
     PortfolioResult,
@@ -214,6 +215,9 @@ def _validate_portfolio(path: str) -> tuple[str, list[str]]:
             msg = str(e) if not isinstance(e, KeyError) else f"unknown key {e}"
             raise CliError(f"{path}: candidate {c.id}: {msg}") from e
         warnings += [f"candidate {c.id}: {w}" for w in prep.warnings]
+    off = policy_off_note(pf)
+    if off:  # a note, not a warning: the file is valid
+        print(f"note: {off}", file=sys.stderr)
     for w in warnings:
         print(f"warning: {w}", file=sys.stderr)
     return f"portfolio ok: {len(pf.candidates)} candidates, {n_scen} scenarios", warnings
@@ -441,6 +445,11 @@ def cmd_portfolio(a: argparse.Namespace) -> int:
     )
     for note in r.solver_notes:
         print(f"note: {note}", file=sys.stderr)
+    off = policy_off_note(loaded.pf)
+    if off:
+        print(f"note: {off}", file=sys.stderr)
+    if r.policy_note:  # also for JSON and HTML output, where the text block is not shown
+        print(f"note: policy simulation skipped: {r.policy_note}", file=sys.stderr)
     if a.html:
         Path(a.html).write_text(render_report(r, loaded.pf), encoding="utf-8")
         print(f"wrote {a.html}", file=sys.stderr)

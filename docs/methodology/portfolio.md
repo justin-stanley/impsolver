@@ -75,13 +75,18 @@ How they are scheduled:
 The plan books a fixed calendar: each trial takes `senate_days` and the Senate time of a case is
 held even if its House vote fails. When a portfolio has a `senate_days_range`, a `p_house` or
 `momentum`, `portfolio` also simulates the recommended order as a policy over `policy_draws`
-draws (default 2,000; 0 turns it off). Each draw walks the order through time:
+draws (default 2,000; 0 turns it off, and `validate` and `portfolio` then print a note). Only the
+cases in the recommended order count. Each draw walks the order through time:
 
 - each trial's length is drawn from its `senate_days_range` (triangular: low, mode, high);
 - a case whose House vote fails holds no trial, and later trials move up;
 - a trial that no longer fits its deadline or `congress_end` is not held ("too late");
 - each held trial's chance moves on the logit scale by fatigue (−`fatigue_delta` per trial
-  already held in that draw) and by `momentum`.
+  already held in that draw) and by `momentum`. As in the plan, the shift applies to the overall
+  chance of removal; the House chance stays put, so the chance of conviction once impeached is
+  the shifted overall chance divided by the House chance (at most 1);
+- a case that holds no trial excludes nothing, and a case `after` it waits only for its House
+  vote.
 
 ```yaml
 momentum:
@@ -97,7 +102,8 @@ candidates:
 it. Without it the House always passes a fixed-`p` case. A scenario case's House result comes
 from its own simulation.
 
-Outcomes keep the joint simulation's correlation (one shared party-swing stream). Each case's
+Outcomes keep the joint simulation's correlation (one shared party-swing stream), and each
+scenario case's run is shifted to the plan's P0 as for the removals distribution. Each case's
 draw is reduced to its House result and a uniform number placed so that, at the case's base
 chance of removal once impeached, it is removed exactly when the joint simulation removed it; a
 shifted chance moves that cut-off. With fixed lengths, every House vote passing and no momentum,

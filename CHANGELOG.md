@@ -18,8 +18,9 @@ All notable changes are listed here. The format follows
 - Policy simulation of the recommended order (`policy` in the JSON): trial lengths drawn from
   `senate_days_range`, Senate time released when a House vote fails, and `momentum` that shifts
   later trials per earlier conviction or acquittal and per month toward a date. Fixed-`p` cases
-  may give `p_house`. It runs only when a portfolio uses one of these (`policy_draws`, default
-  2,000), so other results do not change.
+  may give `p_house`. It runs only when the recommended order uses one of these
+  (`policy_draws`, default 2,000), so other results do not change; with `policy_draws: 0` or
+  when it is skipped, `validate` and `portfolio` print a note.
 - `impsolver portfolio --solver cp`: the exact portfolio program solved with OR-Tools CP-SAT
   (`pip install impsolver[cp]`), using interval variables so long windows can be proved (16
   random candidates over two years in about 30 s on 8 cores, where the MIP times out). It falls

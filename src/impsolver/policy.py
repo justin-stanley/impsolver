@@ -10,7 +10,9 @@ case is held even if the House vote fails. Here each draw walks the order throug
 - a trial that no longer fits its deadline or the end of the Congress is not held;
 - each held trial's chance moves on the logit scale with fatigue (trials held earlier in the same
   draw), ``momentum.conviction`` and ``momentum.acquittal`` (earlier outcomes in the same draw)
-  and ``momentum.per_month`` (months from the start to the trial).
+  and ``momentum.per_month`` (months from the start to the trial), applied as in the plan to
+  the overall chance of removal;
+- a case that holds no trial excludes nothing, and a case ``after`` it waits for its House vote.
 
 Outcomes keep the correlation of the joint simulation: one shared party-swing stream across
 scenario cases. Each case's draw is reduced to a House result and a uniform ``u``: at the base
@@ -22,6 +24,7 @@ and no momentum, the simulated mean equals the plan's expected removals up to sa
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Iterable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -63,12 +66,29 @@ class PolicyResult(BaseModel):
     notes: list[str] = []
 
 
-def needs_policy(pf: Portfolio) -> bool:
-    """Whether the portfolio has anything only the policy simulation models."""
-    return pf.policy_draws > 0 and (
-        not pf.momentum.is_default()
-        or any(c.senate_days_range is not None or c.p_house is not None for c in pf.candidates)
+def policy_inputs(pf: Portfolio, ids: Iterable[str] | None = None) -> bool:
+    """Whether ``pf`` (or the candidates ``ids`` of it) uses what only the policy models."""
+    keep = None if ids is None else set(ids)
+    return not pf.momentum.is_default() or any(
+        c.senate_days_range is not None or c.p_house is not None
+        for c in pf.candidates
+        if keep is None or c.id in keep
     )
+
+
+def needs_policy(pf: Portfolio, order: Iterable[str]) -> bool:
+    """Whether the recommended ``order`` has anything only the policy simulation models."""
+    return pf.policy_draws > 0 and policy_inputs(pf, order)
+
+
+def off_note(pf: Portfolio) -> str | None:
+    """A note when ``pf`` sets what only the policy uses but turns the policy off."""
+    if pf.policy_draws == 0 and policy_inputs(pf):
+        return (
+            "policy_draws is 0, so senate_days_range, p_house and momentum have no effect; "
+            "the plan uses senate_days"
+        )
+    return None
 
 
 def unsupported(ctx: Ctx) -> str | None:
@@ -87,10 +107,30 @@ def _shifted(q: float, s: float) -> float:
     return sigmoid(logit(q) + s)
 
 
+Base = tuple[npt.NDArray[np.bool_], float, float, npt.NDArray[np.float64]]
+
+
+def _conditional(ph: float, q: float, s: float) -> float:
+    """P(removal | impeached) after a logit shift ``s`` of the overall chance ``ph * q``.
+
+    The plan applies fatigue to the overall chance of removal, so the policy does too; the
+    House chance is unchanged and the result is capped at 1.
+    """
+    if s == 0.0 or ph <= 0.0:
+        return q
+    return min(1.0, _shifted(ph * q, s) / ph)
+
+
 def _base_draws(
     loaded: Loaded, ctx: Ctx, order: tuple[str, ...], draws: int, rng: np.random.Generator
-) -> dict[str, tuple[npt.NDArray[np.bool_], float, npt.NDArray[np.float64]]]:
-    """Per case: House passes per draw, q = P(removal | impeached), and the uniform ``u``."""
+) -> dict[str, Base]:
+    """Per case: House passes per draw, P(impeached), q = P(removal | impeached), and ``u``.
+
+    A scenario case's run is shifted to the plan's P0 the way ``removals_dist`` does, so the
+    policy starts from the same chance of removal as the plan.
+    """
+    from .portfolio import _match_shift
+
     pf = loaded.pf
     shared: dict[tuple[str, str], npt.NDArray[np.float64]] = {}
     for cid in order:
@@ -100,7 +140,7 @@ def _base_draws(
         for ch, body in prep.comp.bodies.items():
             for m in body.roster:
                 shared.setdefault((ch, m.bloc), rng.standard_normal(draws))
-    out: dict[str, tuple[npt.NDArray[np.bool_], float, npt.NDArray[np.float64]]] = {}
+    out: dict[str, Base] = {}
     for i, cid in enumerate(order):
         c = ctx.cands[cid]
         prep = loaded.preps.get(cid)
@@ -108,12 +148,13 @@ def _base_draws(
             ph = 1.0 if c.p_house is None else c.p_house
             house = rng.random(draws) < ph
             q = ctx.p0[cid] / ph if ph > 0 else 0.0
-            out[cid] = (house, min(1.0, q), rng.random(draws))
+            out[cid] = (house, ph, min(1.0, q), rng.random(draws))
             continue
         arts = [c.article] if c.article is not None else list(prep.scenario.articles)
         path = path_for(prep.rules, prep.scenario, default_path(prep))
+        shift = _match_shift(prep, c.article, ctx.p0[cid], draws)
         raws = run_raw_articles(
-            prep, arts, path, draws, pf.seed + 2000 + i, prep.scenario.rho, 0.0, shared
+            prep, arts, path, draws, pf.seed + 2000 + i, prep.scenario.rho, shift, shared
         )
         house = np.zeros(draws, dtype=bool)
         removed = np.zeros(draws, dtype=bool)
@@ -127,7 +168,7 @@ def _base_draws(
         v = rng.random(draws)
         # Removed draws sit below q and the others above it, so u < q reproduces the simulation.
         u = np.where(removed, v * q, q + v * (1.0 - q))
-        out[cid] = (house, q, u)
+        out[cid] = (house, n_house / draws, q, u)
     return out
 
 
@@ -165,18 +206,20 @@ def simulate_policy(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> PolicyR
             house = place_house(ctx, cid, st)
             if house is None:
                 continue
-            done.append(cid)
-            passed, q, u = base[cid]
-            if not passed[j]:
-                st = replace(st, house_free=house[2])
-                continue
-            n_house[cid] += 1
-            got = place(ctx, cid, st, held, senate_days=int(lengths[cid][j]), house=house)
+            passed, ph, q, u = base[cid]
+            got = None
+            if passed[j]:
+                n_house[cid] += 1
+                got = place(ctx, cid, st, held, senate_days=int(lengths[cid][j]), house=house)
+                if got is None:
+                    n_late[cid] += 1
             if got is None:
-                n_late[cid] += 1
-                st = replace(st, house_free=house[2])
+                # No trial: the House lanes move on, and a case ``after`` this one waits only
+                # for its House vote. It excludes nothing, as in the plan.
+                st = replace(st, house_free=house[2], trial_end=st.trial_end + ((cid, house[1]),))
                 continue
             slot, st = got
+            done.append(cid)
             n_tried[cid] += 1
             ends[cid].append(slot.trial_end.toordinal())
             shift = -ctx.delta * held + mo.conviction * convictions + mo.acquittal * acquittals
@@ -184,7 +227,7 @@ def simulate_policy(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> PolicyR
                 day = slot.trial_start if until is None else min(slot.trial_start, until)
                 shift += mo.per_month * max(0, (day - pf.start).days) / DAYS_PER_MONTH
             held += 1
-            if u[j] < _shifted(q, shift):
+            if u[j] < _conditional(ph, q, shift):
                 convictions += 1
                 n_removed[cid] += 1
                 counts[j] += ctx.cands[cid].weight
