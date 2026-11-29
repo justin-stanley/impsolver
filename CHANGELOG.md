@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
+House seat changes in portfolios, per-chamber flip caps, the presiding officer on the planning
+page, and a worked example for `--allow-absence`.
+
 ### Added
 - The planning page's Votes tab names who presides at the Senate trial (S2): the Chief Justice
   for a presidential target, otherwise the Vice President or the president pro tempore. The
@@ -18,6 +23,8 @@ All notable changes are listed here. The format follows
   `house_epoch`, decision-tree nodes `tried_house_epoch`, and with House changes `p0_epochs`
   holds one value per pair of epochs, flattened. Portfolios without House changes are unchanged
   (#15).
+- A worked example, *Attendance sensitivity*, for `flips --allow-absence`, contributed by
+  kalidatuna (#7).
 
 ### Changed
 - `flips.parse_constraints` returns caps keyed by `(chamber, bloc)`, with chamber `None` for a
