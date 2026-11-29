@@ -1633,15 +1633,15 @@
       "properties": {
         "floor_capacity": {
           "default": 1.0,
-          "exclusiveMinimum": 0.0,
           "maximum": 1.0,
+          "minimum": 0.001,
           "title": "Floor Capacity",
           "type": "number"
         },
         "trial_share": {
           "default": 1.0,
-          "exclusiveMinimum": 0.0,
           "maximum": 1.0,
+          "minimum": 0.001,
           "title": "Trial Share",
           "type": "number"
         },
@@ -2064,7 +2064,8 @@
               "enum": [
                 "ready",
                 "committee",
-                "floor_busy"
+                "floor_busy",
+                "floor_reserved"
               ],
               "type": "string"
             },
@@ -2122,6 +2123,18 @@
           ],
           "default": null,
           "title": "Slack Days"
+        },
+        "sat_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sat Days"
         }
       },
       "required": [
