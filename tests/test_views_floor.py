@@ -139,3 +139,35 @@ def test_page_uses_the_floor_views(loaded: Loaded, res: PortfolioResult) -> None
     assert "Day budget" in html and "Why these dates" in html
     assert "Show the whole window to the deadline" in html
     assert "Timeline of House and Senate work per candidate" not in html
+
+
+def test_shared_floor_rows_reserved_bands_and_end_whiskers() -> None:
+    p = pf(
+        [
+            c("a", 0.6, h=10, s=15, senate_days_range={"low": 8, "mode": 15, "high": 40}),
+            c("b", 0.5, h=12, s=10),
+        ],
+        house_concurrency=2,
+        policy_draws=300,
+        senate={
+            "trial_share": 0.5,
+            "max_concurrent_trials": 2,
+            "congress_end": "2027-11-30",
+            "reserved": [
+                {"start": "2027-03-01", "end": "2027-03-19", "share": 1.0, "label": "approps"}
+            ],
+        },
+    )
+    r = solve(Loaded(p, {}, {"a": 0.6, "b": 0.5}), sensitivities=False)
+    assert r.policy is not None and r.policy.order == r.plans[0].order
+    svg = lane_calendar(p, r.plans[0], r, full=True)
+    assert ">Senate floor 1</text>" in svg and ">Senate floor 2</text>" in svg
+    assert "approps: all of the floor reserved 2027-03-01 to 2027-03-19" in svg
+    assert "a: as a policy the trial ends between" in svg
+    assert "at 0.5 of each day" in svg and "end of the Congress 2027-11-30" in svg
+    # The plain floor keeps one row and no whiskers.
+    plain = pf([c("a", 0.6), c("b", 0.5)], policy_draws=0)
+    r = solve(Loaded(plain, {}, {"a": 0.6, "b": 0.5}), sensitivities=False)
+    svg = lane_calendar(plain, r.plans[0], r)
+    assert 'style="font-weight:600">Senate floor</text>' in svg and "Senate floor 2" not in svg
+    assert "as a policy" not in svg
