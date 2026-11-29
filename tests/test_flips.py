@@ -26,11 +26,42 @@ def test_already_passing(rules: RuleSet) -> None:
 
 
 def test_constraints_tightest_wins_and_infeasible(prep) -> None:  # type: ignore[no-untyped-def]
-    assert parse_constraints(["R<=10", "R<=5", "D<=3"]) == {"R": 5, "D": 3}
+    assert parse_constraints(["R<=10", "R<=5", "D<=3"]) == {(None, "R"): 5, (None, "D"): 3}
     assert find_flips(prep, method="ilp", constraints=["R<=11"]).status == "INFEASIBLE"
     assert find_flips(prep, method="greedy", constraints=["R<=11"]).status == "INFEASIBLE"
     with pytest.raises(FlipError):
         parse_constraints(["R<5"])
+
+
+def test_per_chamber_caps(rules: RuleSet) -> None:
+    """``house:R<=N`` and ``senate:R<=N`` cap one chamber; ``R<=N`` still caps both (issue #5)."""
+    assert parse_constraints(["senate:R<=4", "House:R<=7", " senate : R <= 3", "R<=9"]) == {
+        ("senate", "R"): 3,
+        ("house", "R"): 7,
+        (None, "R"): 9,
+    }
+    # 8 Republican flips in the House and 12 in the Senate.
+    both = make_prep(rules, make_comp({"D": 210, "R": 225}, {"D": 55, "R": 45}))
+    cases = [
+        ([], "OK"),
+        (["R<=20"], "OK"),
+        (["R<=19"], "INFEASIBLE"),
+        (["house:R<=8", "senate:R<=12"], "OK"),
+        (["house:R<=100", "R<=20"], "OK"),
+        (["senate:R<=11"], "INFEASIBLE"),
+        (["house:R<=7"], "INFEASIBLE"),
+    ]
+    for cons, status in cases:
+        for method in ("ilp", "greedy"):
+            r = find_flips(both, method=method, constraints=cons)
+            assert r.status == status, (cons, method)
+            if status == "OK":
+                assert r.n_flips == 20
+                assert sum(m.chamber == "house" for m in r.members) == 8
+    with pytest.raises(FlipError, match="unknown bloc.*house:R"):
+        find_flips(both, gate="S2", constraints=["house:R<=3"])
+    with pytest.raises(FlipError, match="expected BLOC<=N or house:BLOC<=N"):
+        parse_constraints(["cabinet:R<=3"])
 
 
 def test_exclude(prep) -> None:  # type: ignore[no-untyped-def]

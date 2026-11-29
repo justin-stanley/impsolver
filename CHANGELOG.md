@@ -6,6 +6,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `flips --constraint` takes per-chamber caps, `house:R<=5` and `senate:R<=5`. A plain `R<=5`
+  still caps both chambers together, and both forms can be combined (#5).
+
+### Changed
+- `flips.parse_constraints` returns caps keyed by `(chamber, bloc)`, with chamber `None` for a
+  combined cap, instead of by bloc.
+
 ## [0.2.0] - 2026-11-28
 
 A planning page for portfolios, an exact portfolio solver, more historical validation, and
