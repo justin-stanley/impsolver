@@ -209,11 +209,13 @@ def annotate(ctx: Ctx, slots: list[Slot]) -> list[BudgetRow]:
         s.house_days = days_between(ctx.cals.house, s.house_start, s.house_end)
         used["house_lanes"] += s.house_days
 
-        s.ready = s.house_end + ONE
+        if s.ready is None:  # set by ``place``; fall back for slots built elsewhere
+            s.ready = s.house_end + ONE
         floor_ready = s.ready
         if c.senate_committee:
-            s.committee_start = s.ready
-            s.committee_end = ctx.cals.senate.nth_from(s.ready, ctx.days(c.senate_days))
+            if s.committee_start is None or s.committee_end is None:
+                s.committee_start = s.ready
+                s.committee_end = ctx.cals.senate.nth_from(s.ready, ctx.days(c.senate_days))
             floor_ready = s.committee_end + ONE
             used["senate_committee"] += days_between(
                 ctx.cals.senate, s.committee_start, s.committee_end

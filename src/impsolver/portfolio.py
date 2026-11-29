@@ -67,18 +67,12 @@ def _fatigued(p0: float, delta: float, m: int) -> float:
 
 
 def pending_senate_settings(pf: Portfolio) -> list[str]:
-    """Senate floor settings in ``pf`` that the scheduler accepts but does not use yet."""
-    out: list[str] = []
-    if not pf.senate.is_default():
-        out.append("senate")
-    for c in pf.candidates:
-        if c.senate_days_range is not None:
-            out.append(f"candidate {c.id}: senate_days_range")
-        if c.transmittal_days:
-            out.append(f"candidate {c.id}: transmittal_days")
-        if c.pretrial_days:
-            out.append(f"candidate {c.id}: pretrial_days")
-    return out
+    """Senate settings in ``pf`` that the scheduler accepts but does not use yet."""
+    return [
+        f"candidate {c.id}: senate_days_range"
+        for c in pf.candidates
+        if c.senate_days_range is not None
+    ]
 
 
 def pending_senate_warning(pf: Portfolio) -> str | None:
@@ -89,6 +83,44 @@ def pending_senate_warning(pf: Portfolio) -> str | None:
         "these Senate settings are validated but not scheduled yet, so results ignore them: "
         + ", ".join(found)
     )
+
+
+def floor_mode(pf: Portfolio) -> bool:
+    """Whether the Senate floor is shared: anything but one full-day trial at a time."""
+    f = pf.senate
+    return (
+        f.trial_share < f.floor_capacity
+        or f.max_concurrent_trials > 1
+        or bool(f.reserved)
+        or f.committee_capacity is not None
+    )
+
+
+def senate_settings_used(pf: Portfolio) -> bool:
+    """Whether any Senate floor or procedure setting differs from the simple model."""
+    return not pf.senate.is_default() or any(
+        c.transmittal_days or c.pretrial_days for c in pf.candidates
+    )
+
+
+MILLI = 1000
+
+
+class Floor:
+    """Per-day Senate floor share left after reserved business, in thousandths."""
+
+    def __init__(self, pf: Portfolio) -> None:
+        f = pf.senate
+        self.capacity = round(f.floor_capacity * MILLI)
+        self.share = round(f.trial_share * MILLI)
+        self.max_trials = f.max_concurrent_trials
+        self.committee_cap = f.committee_capacity
+        self.reserved: list[tuple[int, int, int]] = [
+            (r.start.toordinal(), r.end.toordinal(), round(r.share * MILLI)) for r in f.reserved
+        ]
+
+    def reserved_on(self, day: int) -> int:
+        return sum(sh for a, b, sh in self.reserved if a <= day <= b)
 
 
 # --------------------------------------------------------------------- calendars
@@ -251,8 +283,15 @@ def roster_label(dates: tuple[dt.date, ...] | list[dt.date], house_epoch: int, e
 @dataclass(frozen=True)
 class LaneState:
     house_free: tuple[dt.date, ...]  # sorted
+    # Earliest day the next trial may start. Without a shared floor that is the day after the
+    # last trial ends; with one (``floor_mode``) it is the last trial's first day, because trials
+    # start in plan order but may overlap where the floor has room.
     senate_free: dt.date
     trial_end: tuple[tuple[str, dt.date], ...] = ()
+    # Shared floor only: (day ordinal, share used in thousandths, trials sitting) for each day a
+    # trial sits, sorted by day; and (day ordinal, committees sitting) for Rule XI committees.
+    floor: tuple[tuple[int, int, int], ...] = ()
+    committees: tuple[tuple[int, int], ...] = ()
 
     def end_of(self, cid: str) -> dt.date | None:
         for k, v in self.trial_end:
@@ -304,6 +343,7 @@ class Ctx:
     p0e: dict[str, tuple[float, ...]] = field(default_factory=dict)
     dates: tuple[dt.date, ...] = ()
     house_changes: bool = False
+    floor: Floor | None = None  # set when the Senate floor is shared (``floor_mode``)
 
     def p0_of(self, cid: str, house_epoch: int, epoch: int) -> float:
         row = self.p0e.get(cid)
@@ -341,6 +381,12 @@ class Ctx:
         own = c.deadline or FAR
         return own if self.pf.trial_carryover else min(own, self.pf.deadline)
 
+    def trial_limit(self, c: PortfolioCandidate) -> dt.date:
+        """Last day ``c``'s trial may sit: its deadline, and before the Congress ends."""
+        end = self.pf.senate.congress_end
+        own = self.deadline(c)
+        return own if end is None else min(own, end - dt.timedelta(days=1))
+
 
 def place_house(
     ctx: Ctx, cid: str, st: LaneState, not_before: dt.date | None = None
@@ -363,6 +409,97 @@ def place_house(
     return h_start, h_end, tuple(sorted(lanes))
 
 
+def senate_ready(ctx: Ctx, c: PortfolioCandidate, h_end: dt.date) -> dt.date:
+    """First day the Senate can take up ``c`` after its House vote on ``h_end``.
+
+    The House holds the articles ``transmittal_days`` calendar days, then the Senate spends
+    ``pretrial_days`` of its own working days on summons, answer and organizing.
+    """
+    ready = h_end + dt.timedelta(days=1 + c.transmittal_days)
+    if c.pretrial_days:
+        ready = ctx.cals.senate.nth_from(ready, c.pretrial_days) + dt.timedelta(days=1)
+    return ready
+
+
+def _book_committee(
+    ctx: Ctx, st: LaneState, ready: dt.date, n: int
+) -> tuple[dt.date, dt.date, tuple[tuple[int, int], ...]] | None:
+    """Earliest run of ``n`` Senate working days from ``ready`` with a committee slot free."""
+    cal = ctx.cals.senate
+    cap = ctx.floor.committee_cap if ctx.floor is not None else None
+    if cap is None:
+        end = cal.nth_from(ready, n)
+        return (ready, end, st.committees) if end < FAR else None
+    used = dict(st.committees)
+    i = bisect.bisect_left(cal.days, ready.toordinal())
+    while i + n <= len(cal.days):
+        run = cal.days[i : i + n]
+        busy = next((k for k, d in enumerate(run) if used.get(d, 0) >= cap), None)
+        if busy is None:
+            for d in run:
+                used[d] = used.get(d, 0) + 1
+            start, end = dt.date.fromordinal(run[0]), dt.date.fromordinal(run[-1])
+            return start, end, tuple(sorted(used.items()))
+        i += busy + 1
+    return None
+
+
+def _book_trial(
+    ctx: Ctx, st: LaneState, earliest: dt.date, n: int, limit: dt.date
+) -> tuple[dt.date, dt.date, tuple[tuple[int, int, int], ...]] | None:
+    """Sit a trial of ``n`` full-day equivalents from ``earliest`` on a shared floor.
+
+    The trial sits on each trial day with room for ``trial_share`` and for one more trial, and
+    skips days without room. It needs ``ceil(n / trial_share)`` sitting days. Returns its first
+    and last sitting day and the new floor usage, or None if it cannot finish by ``limit``.
+    """
+    fl = ctx.floor
+    assert fl is not None
+    need = math.ceil(n * MILLI / fl.share)
+    used = {d: (sh, k) for d, sh, k in st.floor}
+    cal = ctx.cals.trial
+    i = bisect.bisect_left(cal.days, earliest.toordinal())
+    sat: list[int] = []
+    last = limit.toordinal()
+    while len(sat) < need and i < len(cal.days) and cal.days[i] <= last:
+        d = cal.days[i]
+        sh, k = used.get(d, (0, 0))
+        if k < fl.max_trials and fl.reserved_on(d) + sh + fl.share <= fl.capacity:
+            sat.append(d)
+        i += 1
+    if len(sat) < need:
+        return None
+    for d in sat:
+        sh, k = used.get(d, (0, 0))
+        used[d] = (sh + fl.share, k + 1)
+    floor = tuple(sorted((d, sh, k) for d, (sh, k) in used.items()))
+    return dt.date.fromordinal(sat[0]), dt.date.fromordinal(sat[-1]), floor
+
+
+def _first_room(ctx: Ctx, st: LaneState, day: dt.date) -> dt.date:
+    """Earliest day from ``day`` after which the floor has room, for a case with no floor days.
+
+    That is ``day`` itself, or the day after the last trial day without room that comes before
+    the first trial day with room, as the simple model waits for the last trial to end.
+    """
+    fl = ctx.floor
+    assert fl is not None
+    used = {d: (sh, k) for d, sh, k in st.floor}
+    trial_days = ctx.cals.trial.days
+    i = bisect.bisect_left(trial_days, day.toordinal())
+    blocked: int | None = None
+    while i < len(trial_days):
+        d = trial_days[i]
+        sh, k = used.get(d, (0, 0))
+        if k < fl.max_trials and fl.reserved_on(d) + sh + fl.share <= fl.capacity:
+            break
+        blocked = d
+        i += 1
+    if blocked is None:
+        return day
+    return dt.date.fromordinal(blocked + 1)
+
+
 def place(
     ctx: Ctx, cid: str, st: LaneState, attempt: int, not_before: dt.date | None = None
 ) -> tuple[Slot, LaneState] | None:
@@ -376,20 +513,50 @@ def place(
     if house is None:
         return None
     h_start, h_end, lanes = house
-    ready = h_end + dt.timedelta(days=1)
-    if c.senate_committee:
-        com_end = ctx.cals.senate.nth_from(ready, ctx.days(c.senate_days))
-        t_start = max(com_end + dt.timedelta(days=1), st.senate_free)
-        t_end = (
-            ctx.cals.trial.nth_from(t_start, c.committee_floor_days)
-            if c.committee_floor_days
-            else max(com_end, t_start - dt.timedelta(days=1))
-        )
+    ready = senate_ready(ctx, c, h_end)
+    limit = ctx.trial_limit(c)
+    committees = st.committees
+    floor = st.floor
+    com: tuple[dt.date, dt.date] | None = None
+    if ctx.floor is None:
+        if c.senate_committee:
+            com_end = ctx.cals.senate.nth_from(ready, ctx.days(c.senate_days))
+            com = (ready, com_end)
+            t_start = max(com_end + dt.timedelta(days=1), st.senate_free)
+            t_end = (
+                ctx.cals.trial.nth_from(t_start, c.committee_floor_days)
+                if c.committee_floor_days
+                else max(com_end, t_start - dt.timedelta(days=1))
+            )
+        else:
+            t_start = max(ready, st.senate_free)
+            t_end = ctx.cals.trial.nth_from(t_start, ctx.days(c.senate_days))
+        if t_end >= FAR or t_end > limit:
+            return None
+        nxt = t_end + dt.timedelta(days=1)
     else:
-        t_start = max(ready, st.senate_free)
-        t_end = ctx.cals.trial.nth_from(t_start, ctx.days(c.senate_days))
-    if t_end >= FAR or t_end > ctx.deadline(c):
-        return None
+        floor_from = ready
+        n_floor = ctx.days(c.senate_days)
+        if c.senate_committee:
+            booked = _book_committee(ctx, st, ready, ctx.days(c.senate_days))
+            if booked is None:
+                return None
+            com = booked[:2]
+            committees = booked[2]
+            floor_from = com[1] + dt.timedelta(days=1)
+            n_floor = c.committee_floor_days
+        earliest = max(floor_from, st.senate_free)
+        if n_floor:
+            sat = _book_trial(ctx, st, earliest, n_floor, limit)
+            if sat is None:
+                return None
+            t_start, t_end, floor = sat
+        else:  # holds no floor time, but waits until the floor has room, as without sharing
+            t_start = _first_room(ctx, st, earliest)
+            t_end = max(floor_from - dt.timedelta(days=1), t_start - dt.timedelta(days=1))
+        if t_end >= FAR or t_end > limit:
+            return None
+        nxt = t_start
     house_epoch, epoch, p0 = ctx.p0_at(cid, h_end, t_start)
     slot = Slot(
         id=cid,
@@ -403,8 +570,11 @@ def place(
         attempt=attempt,
         epoch=epoch,
         house_epoch=house_epoch,
+        ready=ready,
+        committee_start=com[0] if com else None,
+        committee_end=com[1] if com else None,
     )
-    new = LaneState(lanes, t_end + dt.timedelta(days=1), st.trial_end + ((cid, t_end),))
+    new = LaneState(lanes, nxt, st.trial_end + ((cid, t_end),), floor, committees)
     return slot, new
 
 
@@ -443,10 +613,26 @@ def _dominates(a: Plan, b: Plan, watched: frozenset[str], slack: float = 0.0) ->
         return False
     if any(x > y for x, y in zip(a.state.house_free, b.state.house_free, strict=True)):
         return False
+    if not _uses_within(a.state.floor, b.state.floor) or not _uses_within(
+        a.state.committees, b.state.committees
+    ):
+        return False
     if not watched:
         return True
     ea, eb = dict(a.state.trial_end), dict(b.state.trial_end)
     return all(ea[k] <= eb[k] for k in watched if k in ea)
+
+
+def _uses_within(a: tuple[tuple[int, ...], ...], b: tuple[tuple[int, ...], ...]) -> bool:
+    """Whether usage ``a`` is no more than ``b`` on every day (both sorted by day)."""
+    if not a:
+        return True
+    bd = {row[0]: row[1:] for row in b}
+    for row in a:
+        other = bd.get(row[0])
+        if other is None or any(x > y for x, y in zip(row[1:], other, strict=True)):
+            return False
+    return True
 
 
 def _watched(ctx: Ctx, subset: frozenset[str]) -> frozenset[str]:
@@ -664,7 +850,7 @@ def _preview_starts(
         if it.sunk:  # a cancelled case's House work still holds its lane, as in the real run
             house = place_house(ctx, it.cid, st, it.not_before)
             if house is not None:
-                st = LaneState(house[2], st.senate_free, st.trial_end)
+                st = replace(st, house_free=house[2])
             continue
         if any(excluded_pair(ctx, it.cid, o) for o in done):
             continue
@@ -808,7 +994,7 @@ def evaluate_branching(
                     raise _Infeasible
                 if house is not None:
                     h_start, h_end, lanes = house
-                    st = LaneState(lanes, st.senate_free, st.trial_end)
+                    st = replace(st, house_free=lanes)
                     sched.append(f"{it.cid} House {h_start}..{h_end} (cancelled, time lost)")
                 continue
             if any(excluded_pair(ctx, it.cid, o) for o in done):
@@ -1147,6 +1333,7 @@ def make_ctx(
         p0e=rows,
         dates=dates,
         house_changes=house,
+        floor=Floor(pf) if floor_mode(pf) else None,
     )
     dropped: list[Dropped] = []
     for c in pf.candidates:

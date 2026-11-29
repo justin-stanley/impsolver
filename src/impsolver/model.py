@@ -477,12 +477,6 @@ class SenateFloor(Strict):
     def _check(self) -> SenateFloor:
         if self.trial_share > self.floor_capacity:
             raise ValueError("senate.trial_share is larger than senate.floor_capacity")
-        for r in self.reserved:
-            if r.share + self.trial_share > self.floor_capacity + 1e-9:
-                raise ValueError(
-                    f"reserved floor time {r.label or r.start} leaves no room for a trial "
-                    "(share + trial_share > floor_capacity)"
-                )
         return self
 
     def is_default(self) -> bool:
