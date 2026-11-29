@@ -1,17 +1,22 @@
 # Good first issues
 
-Opened as issues on the first push with the `good first issue` label.
+Small, self-contained changes for a first contribution. Open an issue with the
+`good first issue` label (or comment on an existing one) before you start, so two people don't
+pick the same one.
 
-1. **Show the presiding officer in the HTML gate path.** `report.py` renders the S2 chip without
-   saying who presides; add it from the stage's `presiding_officer`. Test: the string appears for a
-   presidential scenario.
-2. **`impsolver validate` for portfolio files.** Accept a portfolio YAML and check every scenario it
-   references, printing warnings like the other commands.
-3. **Per-chamber `BLOC<=N` caps in `flips`.** Today a cap counts both chambers together; add a
-   `house:R<=5` form and keep the old form working.
-4. **Week labels on short timelines.** In `timeline_svg`, label weeks when the plan spans
-   less than 60 days.
-5. **Docs: a worked example for `--allow-absence`.** Explain why absences are reported as procedural
-   sensitivity and never as recommendations.
-6. **Test the beam search directly.** Add a test that forces `exact_limit=1` on a 12-candidate
-   portfolio and checks the result against exact search within a tolerance.
+1. **`impsolver --version`.** The CLI has no version flag. Add one that prints
+   `impsolver <version>` from `impsolver.__version__`, with a test in `tests/test_cli.py`.
+2. **Align the backtest's article column.** `impsolver backtest` pads the article label for Roman
+   numerals, so a long label such as `judgment` pushes the tally column to the right. Size the
+   column to the longest label, and regenerate `docs/examples/generated/backtest.md`.
+3. **Clearer wording when a case never reached S2.** The per-article backtest note says
+   "ended at S2" for an article with no S2 vote at all (for example an article adopted by the
+   House but never tried). Say "did not reach S2" in that case, and add a test.
+4. **Cite the right section for the Belknap quote.** The comment in
+   `src/impsolver/data/fixtures/belknap-1876.yaml` places the managers' "a change of 5 votes"
+   report in Hinds vol. 3 sec. 2467; it is in sec. 2468 (the tallies are in sec. 2467). Fix the
+   comment; the test in `tests/test_backtest.py` already cites sec. 2468.
+
+The first list is done: the presiding officer at S2 (#3), `validate --portfolio` (#4),
+per-chamber flip caps (#5), week labels on short calendars (#6), the `--allow-absence` example
+(#7) and a direct beam-search test (#8).
