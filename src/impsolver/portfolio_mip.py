@@ -42,6 +42,7 @@ from .portfolio import (
     excluded_pair,
     has_succession,
     schedule_order,
+    senate_settings_used,
 )
 
 # CBC's integrality and cutoff tolerances leave an incumbent up to about 1e-5 below the true
@@ -80,6 +81,11 @@ def unsupported(ctx: Ctx) -> str | None:
         return "succession rules make later cases depend on verdicts, which the MIP does not model"
     if any(len(set(ctx.p0e.get(cid, ()))) > 1 for cid in ctx.eligible):
         return "roster changes make P depend on the trial date, which the MIP does not model"
+    if senate_settings_used(ctx.pf):
+        return (
+            "Senate floor sharing, pretrial, transmittal or congress_end settings, "
+            "which the MIP does not model"
+        )
     return None
 
 

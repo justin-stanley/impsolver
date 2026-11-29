@@ -509,15 +509,15 @@
       "properties": {
         "floor_capacity": {
           "default": 1.0,
-          "exclusiveMinimum": 0.0,
           "maximum": 1.0,
+          "minimum": 0.001,
           "title": "Floor Capacity",
           "type": "number"
         },
         "trial_share": {
           "default": 1.0,
-          "exclusiveMinimum": 0.0,
           "maximum": 1.0,
+          "minimum": 0.001,
           "title": "Trial Share",
           "type": "number"
         },

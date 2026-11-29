@@ -64,12 +64,7 @@ def test_full_settings_parse() -> None:
     )
     assert p.senate.reserved[0].label == "approps"
     assert p.candidates[0].senate_days_range is not None
-    assert pending_senate_settings(p) == [
-        "senate",
-        "candidate a: senate_days_range",
-        "candidate a: transmittal_days",
-        "candidate a: pretrial_days",
-    ]
+    assert pending_senate_settings(p) == ["candidate a: senate_days_range"]
 
 
 @pytest.mark.parametrize(
@@ -109,6 +104,7 @@ def test_full_settings_parse() -> None:
         ({}, {"senate_days_range": {"low": 5, "mode": 4, "high": 9}}, "low <= mode <= high"),
         ({}, {"senate_days_range": {"low": 11, "mode": 12, "high": 20}}, "within"),
         ({}, {"pretrial_days": -1}, "greater than or equal to 0"),
+        ({"trial_share": 0.0004, "floor_capacity": 0.5}, {}, "greater than or equal to 0.001"),
     ],
 )
 def test_bad_settings_are_rejected(senate: dict[str, Any], cand: dict[str, Any], msg: str) -> None:
@@ -116,16 +112,16 @@ def test_bad_settings_are_rejected(senate: dict[str, Any], cand: dict[str, Any],
         pf(senate, **cand)
 
 
-def test_cli_warns_that_settings_are_not_scheduled_yet(
+def test_cli_notes_settings_not_scheduled_yet(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     f = tmp_path / "pf.yaml"
     f.write_text(
         "schema_version: 1\nstart: 2027-01-04\ndeadline: 2028-12-15\ndraws: 200\n"
-        "senate: {trial_share: 0.5}\n"
-        "candidates:\n  - {id: a, p: 0.5, house_days: 5, senate_days: 5, pretrial_days: 2}\n"
+        "candidates:\n  - {id: a, p: 0.5, house_days: 5, senate_days: 5,\n"
+        "      senate_days_range: {low: 4, mode: 5, high: 9}}\n"
     )
     for args in (["validate", "--portfolio", str(f)], ["portfolio", str(f)]):
         assert main(args) == 0
         err = capsys.readouterr().err
-        assert "not scheduled yet" in err and "senate, candidate a: pretrial_days" in err
+        assert "note: " in err and "candidate a: senate_days_range" in err

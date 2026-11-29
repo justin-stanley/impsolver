@@ -10,7 +10,12 @@ All notable changes are listed here. The format follows
 - Portfolio Senate floor settings: a `senate` block (`floor_capacity`, `trial_share`,
   `max_concurrent_trials`, `committee_capacity`, `congress_end`, `reserved` floor time) and
   candidate `senate_days_range`, `transmittal_days` and `pretrial_days`. They are validated and
-  reported with a `note:`; the scheduler does not use them yet, so results do not change.
+  scheduled: transmittal and pretrial delay the trial, no trial sits past `congress_end`, and
+  a shared floor lets half-day or parallel trials run, pauses trials for reserved business and
+  caps Rule XI committees. Slack and `NO_FIT` numbers count to the end of the Congress, and
+  report slots gain `sat_days` and a `floor_reserved` start reason. `senate_days_range` is
+  validated but not used yet. Portfolios without
+  these settings give the same results; `--solver mip` falls back to the beam when they are set.
 - An optional `cp` extra (`pip install impsolver[cp]`) that installs OR-Tools for the coming
   CP-SAT solver.
 - A security-scan workflow: Trivy scans the repository (locked dependencies, secrets,

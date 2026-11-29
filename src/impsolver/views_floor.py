@@ -335,9 +335,16 @@ def date_reasons(pf: Portfolio, s: Slot) -> list[str]:
             f"Trial start {_day(s.trial_start)}: ready on {_day(ready)}, but the floor was in "
             f"use by {s.trial_start_after}. It waited {s.wait_trial_days} trial days."
         )
+    elif s.trial_start_reason == "floor_reserved":
+        out.append(
+            f"Trial start {_day(s.trial_start)}: ready on {_day(ready)}, but reserved Senate "
+            f"business took the floor. It waited {s.wait_trial_days} trial days."
+        )
     else:
         out.append(f"Trial start {_day(s.trial_start)}: the floor was free when it was ready.")
     tdays = f": {s.trial_days} trial days" if s.trial_days is not None else ""
+    if s.sat_days is not None and s.trial_days:
+        tdays = f": sat {s.trial_days} trial days"
     sat = ", Saturdays included" if pf.calendar.trial_saturdays and s.trial_days else ""
     out.append(f"Trial end {_day(s.trial_end)}{tdays}{sat}.")
     if s.slack_days is not None:

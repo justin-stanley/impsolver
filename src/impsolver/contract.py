@@ -40,7 +40,7 @@ REPORT_SCHEMA_VERSION = 2
 
 Resource = Literal["house_lanes", "senate_committee", "senate_floor"]
 HouseReason = Literal["window_start", "lane_free", "release", "after", "not_before"]
-TrialReason = Literal["ready", "committee", "floor_busy"]
+TrialReason = Literal["ready", "committee", "floor_busy", "floor_reserved"]
 MemberClass = Literal["PRO", "CON", "UNCERTAIN", "ABSENT"]
 CLASS_CODE: dict[MemberClass, str] = {"PRO": "P", "CON": "C", "UNCERTAIN": "U", "ABSENT": "A"}
 
@@ -189,6 +189,7 @@ def annotate(ctx: Ctx, slots: list[Slot]) -> list[BudgetRow]:
     floor_last: tuple[dt.date, str] | None = None
     ends: dict[str, dt.date] = {}
     used: dict[Resource, int] = {"house_lanes": 0, "senate_committee": 0, "senate_floor": 0}
+    sitting: list[Slot] = []  # shared floor: earlier trials, in plan order
     for s in slots:
         c = ctx.cands[s.id]
         lane = min(range(len(lanes)), key=lambda i: (lanes[i][0], i))
@@ -209,23 +210,35 @@ def annotate(ctx: Ctx, slots: list[Slot]) -> list[BudgetRow]:
         s.house_days = days_between(ctx.cals.house, s.house_start, s.house_end)
         used["house_lanes"] += s.house_days
 
-        s.ready = s.house_end + ONE
+        if s.ready is None:  # set by ``place``; fall back for slots built elsewhere
+            s.ready = s.house_end + ONE
         floor_ready = s.ready
         if c.senate_committee:
-            s.committee_start = s.ready
-            s.committee_end = ctx.cals.senate.nth_from(s.ready, ctx.days(c.senate_days))
+            if s.committee_start is None or s.committee_end is None:
+                s.committee_start = s.ready
+                s.committee_end = ctx.cals.senate.nth_from(s.ready, ctx.days(c.senate_days))
             floor_ready = s.committee_end + ONE
             used["senate_committee"] += days_between(
                 ctx.cals.senate, s.committee_start, s.committee_end
             )
-        if s.trial_start > floor_ready and floor_last is not None:
-            s.trial_start_reason, s.trial_start_after = "floor_busy", floor_last[1]
+        if ctx.floor is None:
+            if s.trial_start > floor_ready and floor_last is not None:
+                s.trial_start_reason, s.trial_start_after = "floor_busy", floor_last[1]
+            else:
+                s.trial_start_reason = "committee" if c.senate_committee else "ready"
         else:
-            s.trial_start_reason = "committee" if c.senate_committee else "ready"
+            s.trial_start_reason, s.trial_start_after = _shared_wait(
+                ctx, s, floor_ready, sitting, "committee" if c.senate_committee else "ready"
+            )
         s.wait_trial_days = days_between(ctx.cals.trial, floor_ready, s.trial_start - ONE)
-        s.trial_days = days_between(ctx.cals.trial, s.trial_start, s.trial_end)
-        used["senate_floor"] += s.trial_days
-        limit = ctx.deadline(c)
+        if s.sat_days is not None:  # shared floor: only the days it sat, in full-day shares
+            s.trial_days = s.sat_days
+            used["senate_floor"] += round(s.sat_days * ctx.pf.senate.trial_share)
+            sitting.append(s)
+        else:
+            s.trial_days = days_between(ctx.cals.trial, s.trial_start, s.trial_end)
+            used["senate_floor"] += s.trial_days
+        limit = ctx.trial_limit(c)
         s.slack_days = (
             None
             if limit.year == dt.MAXYEAR
@@ -253,6 +266,24 @@ def annotate(ctx: Ctx, slots: list[Slot]) -> list[BudgetRow]:
     ]
 
 
+def _shared_wait(
+    ctx: Ctx, s: Slot, ready: dt.date, earlier: list[Slot], free: TrialReason
+) -> tuple[TrialReason, str | None]:
+    """Why a trial on a shared floor started after it was ready, and which case held it up.
+
+    It waits for an earlier trial when one was sitting on the day before it started (or, since
+    trials start in plan order, when the last one had not yet started); otherwise reserved
+    business took the floor.
+    """
+    if s.trial_start <= ready:
+        return free, None
+    before = s.trial_start - ONE
+    for o in reversed(earlier):
+        if o.trial_start <= before <= o.trial_end or o.trial_start >= ready:
+            return "floor_busy", o.id
+    return "floor_reserved", None
+
+
 def annotate_plan(ctx: Ctx, plan: PlanOut) -> None:
     plan.budget = annotate(ctx, plan.slots)
 
@@ -269,7 +300,8 @@ def _earliest_alone(ctx: Ctx, cid: str) -> Slot | None:
         c.model_copy(update={"deadline": None, "after": []}) if c.id == cid else c
         for c in ctx.pf.candidates
     ]
-    pf = ctx.pf.model_copy(update={"deadline": horizon, "candidates": cands})
+    senate = ctx.pf.senate.model_copy(update={"congress_end": None})
+    pf = ctx.pf.model_copy(update={"deadline": horizon, "candidates": cands, "senate": senate})
     alone = replace(
         ctx, pf=pf, cands={c.id: c for c in cands}, cals=make_calendars(pf), eligible=[cid]
     )
@@ -291,7 +323,7 @@ def drop_numbers(
         if d.reason == "LOW_P":
             d.numbers = {"p": ctx.p0_range(d.id)[1], "p_floor": ctx.pf.p_floor}
         elif d.reason == "NO_FIT":
-            limit = ctx.deadline(c)
+            limit = ctx.trial_limit(c)
             slot = _earliest_alone(ctx, d.id)
             d.numbers = {
                 "deadline": limit.isoformat(),
