@@ -3,6 +3,7 @@
 """The Votes tab: ladder, tally strip, bloc table, member strip and threshold steps."""
 
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,29 @@ def test_page_has_tabs_ladder_and_one_panel_per_gate(res: PortfolioResult) -> No
     # Each drawing carries a text alternative.
     assert tab.count("<svg") - tab.count('aria-hidden="true"') * 4 == tab.count('role="img"')
     assert "P 60.0% supplied directly; no gate breakdown" in tab
+
+
+def test_presiding_officer_is_shown_at_s2(tmp_path: Path) -> None:
+    """A presidential target's trial is presided over by the Chief Justice (issue #3)."""
+    for d in ("examples", "compositions"):
+        shutil.copytree(REPO / d, tmp_path / d)
+    scen = tmp_path / "examples" / "scenario-cabinet-a.yaml"
+    text = scen.read_text(encoding="utf-8")
+    scen.write_text(text.replace("office: cabinet_secretary", "office: president"), "utf-8")
+    loaded = load(tmp_path / "examples" / "portfolio-example.yaml")
+    r = solve(loaded, joint=False, sensitivities=False)
+    s2 = {cid: next(g for g in case.gates if g.stage == "S2") for cid, case in r.gates.items()}
+    assert s2["official-a"].presiding_officer == "chief_justice"
+    assert s2["official-b"].presiding_officer == "president_pro_tempore_or_vp"
+    assert all(
+        g.presiding_officer is None
+        for case in r.gates.values()
+        for g in case.gates
+        if g.stage != "S2"
+    )
+    html = render(r, loaded.pf)
+    assert html.count("Presiding: the Chief Justice") == 2  # ladder chip and gate panel
+    assert "Presiding: the Vice President or the president pro tempore" in html
 
 
 def test_page_opens_on_floor_time_without_scenarios() -> None:
