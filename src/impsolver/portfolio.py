@@ -25,6 +25,7 @@ from .deterministic import default_path, evaluate_article
 from .loader import load_portfolio, resolve
 from .members import logit, sigmoid
 from .model import (
+    EPS,
     Body,
     Chamber,
     ChamberCalendar,
@@ -88,8 +89,9 @@ def pending_senate_warning(pf: Portfolio) -> str | None:
 def floor_mode(pf: Portfolio) -> bool:
     """Whether the Senate floor is shared: anything but one full-day trial at a time."""
     f = pf.senate
+    # trial_share <= floor_capacity, so a reduced floor always means a share below one day.
     return (
-        f.trial_share < f.floor_capacity
+        f.trial_share < 1.0 - EPS
         or f.max_concurrent_trials > 1
         or bool(f.reserved)
         or f.committee_capacity is not None
@@ -326,6 +328,8 @@ class Slot(BaseModel):
     wait_trial_days: int | None = None  # trial days spent waiting for the floor
     trial_days: int | None = None  # trial days from trial_start to trial_end
     slack_days: int | None = None  # trial days from the verdict to the case's deadline
+    # Shared floor only: the days the trial actually sat (it skips days without room).
+    sat_days: int | None = None
 
 
 @dataclass
@@ -413,11 +417,18 @@ def senate_ready(ctx: Ctx, c: PortfolioCandidate, h_end: dt.date) -> dt.date:
     """First day the Senate can take up ``c`` after its House vote on ``h_end``.
 
     The House holds the articles ``transmittal_days`` calendar days, then the Senate spends
-    ``pretrial_days`` of its own working days on summons, answer and organizing.
+    ``pretrial_days`` of its own working days on summons, answer and organizing. Pretrial days
+    scale with the duration sensitivity like trial days; transmittal is the House's choice of
+    date and does not. ``FAR`` when that runs past the calendar.
     """
+    if h_end.toordinal() + 1 + c.transmittal_days >= FAR.toordinal():
+        return FAR
     ready = h_end + dt.timedelta(days=1 + c.transmittal_days)
     if c.pretrial_days:
-        ready = ctx.cals.senate.nth_from(ready, c.pretrial_days) + dt.timedelta(days=1)
+        end = ctx.cals.senate.nth_from(ready, ctx.days(c.pretrial_days))
+        if end >= FAR:
+            return FAR
+        ready = end + dt.timedelta(days=1)
     return ready
 
 
@@ -446,7 +457,7 @@ def _book_committee(
 
 def _book_trial(
     ctx: Ctx, st: LaneState, earliest: dt.date, n: int, limit: dt.date
-) -> tuple[dt.date, dt.date, tuple[tuple[int, int, int], ...]] | None:
+) -> tuple[dt.date, dt.date, tuple[tuple[int, int, int], ...], int] | None:
     """Sit a trial of ``n`` full-day equivalents from ``earliest`` on a shared floor.
 
     The trial sits on each trial day with room for ``trial_share`` and for one more trial, and
@@ -473,7 +484,7 @@ def _book_trial(
         sh, k = used.get(d, (0, 0))
         used[d] = (sh + fl.share, k + 1)
     floor = tuple(sorted((d, sh, k) for d, (sh, k) in used.items()))
-    return dt.date.fromordinal(sat[0]), dt.date.fromordinal(sat[-1]), floor
+    return dt.date.fromordinal(sat[0]), dt.date.fromordinal(sat[-1]), floor, len(sat)
 
 
 def _first_room(ctx: Ctx, st: LaneState, day: dt.date) -> dt.date:
@@ -515,9 +526,12 @@ def place(
     h_start, h_end, lanes = house
     ready = senate_ready(ctx, c, h_end)
     limit = ctx.trial_limit(c)
+    if ready > limit:
+        return None
     committees = st.committees
     floor = st.floor
     com: tuple[dt.date, dt.date] | None = None
+    sat_days: int | None = None
     if ctx.floor is None:
         if c.senate_committee:
             com_end = ctx.cals.senate.nth_from(ready, ctx.days(c.senate_days))
@@ -550,8 +564,9 @@ def place(
             sat = _book_trial(ctx, st, earliest, n_floor, limit)
             if sat is None:
                 return None
-            t_start, t_end, floor = sat
+            t_start, t_end, floor, sat_days = sat
         else:  # holds no floor time, but waits until the floor has room, as without sharing
+            sat_days = 0
             t_start = _first_room(ctx, st, earliest)
             t_end = max(floor_from - dt.timedelta(days=1), t_start - dt.timedelta(days=1))
         if t_end >= FAR or t_end > limit:
@@ -573,6 +588,7 @@ def place(
         ready=ready,
         committee_start=com[0] if com else None,
         committee_end=com[1] if com else None,
+        sat_days=sat_days,
     )
     new = LaneState(lanes, nxt, st.trial_end + ((cid, t_end),), floor, committees)
     return slot, new

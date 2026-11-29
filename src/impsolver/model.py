@@ -469,8 +469,9 @@ class ReservedFloor(Strict):
 class SenateFloor(Strict):
     """How the Senate floor is shared. The defaults are one full-day trial at a time."""
 
-    floor_capacity: Annotated[float, Field(gt=0.0, le=1.0)] = 1.0
-    trial_share: Annotated[float, Field(gt=0.0, le=1.0)] = 1.0
+    # Shares are scheduled in thousandths of a day, so 0.001 is the smallest that counts.
+    floor_capacity: Annotated[float, Field(ge=0.001, le=1.0)] = 1.0
+    trial_share: Annotated[float, Field(ge=0.001, le=1.0)] = 1.0
     max_concurrent_trials: int = Field(default=1, ge=1)
     committee_capacity: int | None = Field(default=None, ge=1)
     congress_end: LooseDate | None = None
