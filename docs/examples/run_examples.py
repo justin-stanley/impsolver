@@ -24,6 +24,10 @@ EXAMPLES: dict[str, list[str]] = {
     "backtest": ["backtest"],
     "evaluate": ["evaluate", "examples/scenario-example.yaml"],
     "flips": ["flips", "examples/scenario-example.yaml", "--gate", "S2"],
+    "flips-absence": [
+        "flips", "examples/scenario-example.yaml", "--gate", "S2",
+        "--allow-absence", "--absence-cost", "0.3",
+    ],
     "simulate": ["simulate", "examples/scenario-example.yaml", "--draws", "20000"],
     "simulate-cabinet-a": ["simulate", "examples/scenario-cabinet-a.yaml", "--draws", "20000"],
     "simulate-national": [

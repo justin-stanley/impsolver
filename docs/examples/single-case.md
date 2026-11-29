@@ -24,7 +24,7 @@ id alone. The list restates the inputs; it is not a forecast and suggests no one
 
 Twenty Republican senators would have to change sides. This is arithmetic, not a forecast or a
 recommendation. `--allow-absence` also considers members being absent; those results are labelled
-procedural sensitivity.
+procedural sensitivity. See the [attendance sensitivity example](absence-sensitivity.md).
 
 ## Simulation
 

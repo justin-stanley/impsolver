@@ -63,6 +63,7 @@ nav:
   - Worked examples:
       - Replaying history: examples/history.md
       - One hypothetical case: examples/single-case.md
+      - Attendance sensitivity: examples/absence-sensitivity.md
       - Several cases at once: examples/portfolio.md
       - Changing assumptions: examples/assumptions.md
   - Reference:
