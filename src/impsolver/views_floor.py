@@ -239,10 +239,11 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
             )
     for n, day in enumerate(res.epochs, 1):
         if start <= day <= end:
+            where = " and ".join(sorted({rc.chamber for rc in pf.roster_changes if rc.date == day}))
             parts.append(
                 f'<line x1="{x(day):.1f}" x2="{x(day):.1f}" y1="{top - 6}" y2="{bottom}" '
                 f'stroke="var(--ink)" stroke-dasharray="2 2"><title>roster change {n}: {day}'
-                "</title></line>"
+                f"{f' ({where})' if where else ''}</title></line>"
             )
     if pf.deadline <= end:
         xd = x(pf.deadline)

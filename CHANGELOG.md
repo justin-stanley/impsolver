@@ -6,6 +6,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Portfolio `roster_changes` accept House seat changes. A case's House gates use the House
+  roster in force on its House vote (the last day of its House phase), and its Senate gates the
+  Senate roster in force when its trial starts, so P₀ is simulated per pair of epochs. Slots gain
+  `house_epoch`, decision-tree nodes `tried_house_epoch`, and with House changes `p0_epochs`
+  holds one value per pair of epochs, flattened. Portfolios without House changes are unchanged
+  (#15).
+
 ## [0.2.0] - 2026-11-28
 
 A planning page for portfolios, an exact portfolio solver, more historical validation, and

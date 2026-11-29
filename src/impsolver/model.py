@@ -480,9 +480,9 @@ class PortfolioCandidate(Strict):
 class RosterChange(Strict):
     """A seat that changes hands on ``date``: ``vacate`` empties a seat, ``seat`` fills one.
 
-    Give both to replace a member. Changes apply to every scenario candidate whose Senate trial
-    starts on or after ``date``. Portfolios accept Senate changes only: a case's roster is chosen
-    by its trial start, which comes after its House vote (GitHub issue #15).
+    Give both to replace a member. A Senate change applies to every scenario candidate whose
+    trial starts on or after ``date``; a House change applies to every scenario candidate whose
+    House vote (the last day of its House phase) falls on or after ``date``.
     """
 
     date: LooseDate
@@ -516,14 +516,6 @@ class Portfolio(Strict):
 
     @model_validator(mode="after")
     def _check(self) -> Portfolio:
-        house = [rc.date.isoformat() for rc in self.roster_changes if rc.chamber == "house"]
-        if house:
-            raise ValueError(
-                "roster_changes: House changes are not supported yet (dated "
-                + ", ".join(house)
-                + "); a case's roster is chosen by its Senate trial start, after its House vote. "
-                "See https://github.com/justin-stanley/impsolver/issues/15"
-            )
         ids = [c.id for c in self.candidates]
         if len(set(ids)) != len(ids):
             raise ValueError("duplicate candidate ids")
