@@ -3,6 +3,7 @@
 import datetime as dt
 from typing import Any
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -181,6 +182,27 @@ def test_beam_matches_exact_on_ten_candidates() -> None:
     a = search(make_ctx(exact, {x.id: x.p or 0 for x in exact.candidates})[0])[0]
     b = search(make_ctx(beam, {x.id: x.p or 0 for x in beam.candidates})[0])[0]
     assert abs(a.value - b.value) < 1e-9
+
+
+@pytest.mark.parametrize("seed", [12, 105, 7])
+def test_beam_within_tolerance_of_exact_on_twelve_candidates(seed: int) -> None:
+    """The beam (``exact_limit=1``) against exact search, where only 7 or 8 of 12 cases fit.
+
+    The beam is a heuristic, so it may fall short of the optimum; the stated tolerance is 1% of
+    expected removals. On these seeds it currently finds the optimum exactly.
+    """
+    kw: dict[str, Any] = {"deadline": "2027-07-30"}
+    exact_pf = _random_pf(12, seed, exact_limit=12, **kw)
+    beam_pf = _random_pf(12, seed, exact_limit=1, **kw)
+    exact_ctx = make_ctx(exact_pf, {x.id: x.p or 0 for x in exact_pf.candidates})[0]
+    beam_ctx = make_ctx(beam_pf, {x.id: x.p or 0 for x in beam_pf.candidates})[0]
+    assert len(beam_ctx.eligible) == 12 > beam_pf.exact_limit  # the beam path runs
+    exact = search(exact_ctx)[0]
+    beam = search(beam_ctx)[0]
+    assert len(exact.order) < 12  # the deadline forces a choice of cases
+    assert beam.value <= exact.value + 1e-9
+    assert beam.value >= 0.99 * exact.value
+    assert abs(schedule_order(beam_ctx, beam.order).value - beam.value) < 1e-9
 
 
 def test_sixteen_candidates_finish() -> None:

@@ -101,6 +101,17 @@ def in_100(p: float) -> str:
     return f"about {n} in 100"
 
 
+OFFICER_NAMES = {
+    "chief_justice": "the Chief Justice",
+    "president_pro_tempore_or_vp": "the Vice President or the president pro tempore",
+}
+
+
+def officer_name(officer: str) -> str:
+    """The presiding officer in words; an unknown key from a custom rule set is shown as given."""
+    return OFFICER_NAMES.get(officer, officer.replace("_", " "))
+
+
 def gate_name(stage: str, label: str = "") -> str:
     return GATE_NAMES.get(stage, f"{stage}: {label}" if label else stage)
 
@@ -117,6 +128,8 @@ def ladder(cid_key: str, case: CaseGates, sims: dict[str, SimGate], binding: str
         if g.stage == binding:
             tags += '<span class="tag">binding</span>'
         lines = f"<small>{e(gate_name(g.stage, g.label))}</small>"
+        if g.presiding_officer:
+            lines += f"<small>Presiding: {e(officer_name(g.presiding_officer))}</small>"
         bar = ""
         if sim is not None:
             reach = sim.p_reached
@@ -590,10 +603,13 @@ def gate_panel(
                 f"(5 to 95% range), so the votes needed range from {min(needs)} to {max(needs)}."
             )
     facts += "</p>"
+    presiding = (
+        f" Presiding: {e(officer_name(g.presiding_officer))}." if g.presiding_officer else ""
+    )
     return (
         f'<div class="gatepanel{" on" if on else ""}" id="{key}-{e(g.stage)}" '
         f'data-gate="{e(g.stage)}"><h4>{e(g.stage)} · {e(gate_name(g.stage, g.label))}</h4>'
-        f"<p class=rule>{e(g.rule.sentence)}</p>{tally_svg(g, sim)}{KEY}{facts}"
+        f"<p class=rule>{e(g.rule.sentence)}{presiding}</p>{tally_svg(g, sim)}{KEY}{facts}"
         f"{count_curve(g, sim)}"
         f'<div class="vgrid"><div tabindex="0">{bloc_table(g)}</div>'
         f'<div tabindex="0">{threshold_steps(g)}</div></div>'
