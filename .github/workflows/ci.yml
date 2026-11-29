@@ -20,7 +20,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
-      - run: uv sync --frozen --extra dev
+      - run: uv sync --frozen --extra dev --extra cp
       - run: uv run ruff check src tests scripts
       - run: uv run ruff format --check src tests scripts
       - run: uv run mypy src
@@ -40,7 +40,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: ${{ matrix.python-version }}
-      - run: uv sync --frozen --extra dev
+      - run: uv sync --frozen --extra dev --extra cp
       - name: Tests with coverage (floor in pyproject.toml)
         run: uv run pytest -q --cov --cov-report=term --cov-report=xml
       - name: Backtest

@@ -179,6 +179,24 @@ window were proved in seconds; over two years (the 16-candidate test portfolio) 
 finish within the limit and impsolver fell back to the beam. Use it for short windows or for
 checking the beam on a hard portfolio; the default solver is unchanged.
 
+### Exact solver for long windows (`--solver cp`)
+
+`impsolver portfolio FILE --solver cp` solves the same program as `--solver mip` with Google
+OR-Tools CP-SAT (`pip install 'impsolver[cp]'`). It uses the same start-day tables, so working
+days, recesses, committees and deadlines match the search exactly, but writes each House phase
+and trial as an interval: House phases share a cumulative with capacity `house_concurrency`,
+trials that hold the floor may not overlap, and with fatigue each case takes one position in an
+assignment of cases to positions, ordered by its trial start. It does not need one variable per
+candidate and day, which is what keeps the MIP from proving long windows.
+
+Everything said above about the MIP holds for it: its optimum bounds every plan the search can
+build, the reported plan is always one the search could build, it is proved best only when it
+reaches that bound, and it falls back to the beam with the same notes. `--time-limit` is wall
+time here (CP-SAT runs 8 workers in parallel). In testing, the 16-candidate random portfolio
+over a whole two-year window was proved in about 30 seconds on 8 cores, and the proved plan beat
+the beam's (8.202 against 8.110 expected removals). It does not yet model a shared Senate floor,
+pretrial or transmittal days, or `congress_end`, and says so when they are set.
+
 ## Seat changes
 
 A portfolio can list dated changes to who holds a seat, such as a resignation, a death, or a

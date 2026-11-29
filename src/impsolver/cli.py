@@ -430,8 +430,8 @@ def cmd_portfolio(a: argparse.Namespace) -> int:
         for w in prep.warnings:
             print(f"warning: candidate {cid}: {w}", file=sys.stderr)
     # The tornado runs are only shown on the page and in JSON; skip them for plain text.
-    if a.solver == "mip" and a.exhaustive:
-        raise CliError("--exhaustive and --solver mip cannot be combined")
+    if a.solver != "beam" and a.exhaustive:
+        raise CliError(f"--exhaustive and --solver {a.solver} cannot be combined")
     r = solve_portfolio(
         loaded,
         exhaustive=a.exhaustive,
@@ -447,8 +447,14 @@ def cmd_portfolio(a: argparse.Namespace) -> int:
 
     def text() -> str:
         out: list[str] = []
-        if a.solver == "mip":
-            how = "proved optimal by the MIP" if r.solver == "mip" else "beam search (MIP fallback)"
+        if a.solver != "beam":
+            who = {"mip": "the MIP", "cp": "CP-SAT"}[a.solver]
+            tag = {"mip": "MIP", "cp": "CP-SAT"}[a.solver]
+            how = (
+                f"proved optimal by {who}"
+                if r.solver == a.solver
+                else f"beam search ({tag} fallback)"
+            )
             out.append(f"Solver: {how}")
         for i, p in enumerate(r.plans, 1):
             out.append(
@@ -779,16 +785,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--exhaustive", action="store_true")
     p.add_argument(
         "--solver",
-        choices=["beam", "mip"],
+        choices=["beam", "mip", "cp"],
         default="beam",
-        help="beam: the default search; mip: exact mixed-integer program, falling back to beam",
+        help="beam: the default search; mip: exact mixed-integer program; cp: exact CP-SAT "
+        "model (needs `pip install impsolver[cp]`), for long windows; mip and cp fall back to "
+        "beam",
     )
     p.add_argument(
         "--time-limit",
         type=_positive_seconds,
         default=60.0,
         metavar="SECONDS",
-        help="CPU-time limit for each MIP solve (default 60)",
+        help="time limit for each exact solve: CPU time for mip, wall time for cp (default 60)",
     )
     p.add_argument("--html", metavar="OUT", help="also write a self-contained HTML planning page")
 
