@@ -27,7 +27,7 @@ portfolio of placeholder officials.
 ## Install
 
 ```bash
-pip install "git+https://github.com/justin-stanley/impsolver@v0.2.0"
+pip install "git+https://github.com/justin-stanley/impsolver@v0.3.0"
 ```
 
 impsolver is not on PyPI yet.
