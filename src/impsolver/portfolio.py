@@ -1200,8 +1200,8 @@ class PortfolioResult(BaseModel):
     meta: contract.ReportMeta | None = None
     inputs: Portfolio | None = None
     gates: dict[str, contract.CaseGates] = {}
-    # Which solver produced the recommended plan ("beam" or "mip"), and why a requested MIP
-    # was not used (one note per search that fell back to the beam).
+    # Which solver produced the recommended plan ("beam", "mip" or "cp"), and why a requested
+    # exact solver was not used (one note per search that fell back to the beam).
     solver: str = "beam"
     solver_notes: list[str] = []
     # The recommended order simulated as a policy (see ``policy``), when the portfolio has trial
@@ -1403,15 +1403,18 @@ def _left_out(ctx: Ctx, order: tuple[str, ...]) -> list[Dropped]:
     return out
 
 
-SOLVERS = ("beam", "mip")
+SOLVERS = ("beam", "mip", "cp")
+SOLVER_NAMES = {"mip": "MIP", "cp": "CP-SAT"}
 
 
 @dataclass
 class SolverChoice:
-    """How to search: ``beam`` (the default search) or ``mip`` (see ``portfolio_mip``).
+    """How to search: ``beam`` (the default search), ``mip`` (see ``portfolio_mip``) or ``cp``
+    (see ``portfolio_cp``).
 
-    ``time_limit`` is the MIP's CPU-time limit in seconds for each search; ``notes`` collects
-    why a requested MIP fell back to the beam.
+    ``time_limit`` is the exact solver's time limit in seconds for each search (CPU time for the
+    MIP, wall time for CP-SAT); ``notes`` collects why a requested exact solver fell back to the
+    beam.
     """
 
     name: str = "beam"
@@ -1424,45 +1427,59 @@ def _best_value(
 ) -> tuple[tuple[str, ...], float, list[Plan], str]:
     """Recommended order, its value, the plans found and the solver that found them.
 
-    With ``how.name == "mip"`` the beam's answer is replaced only by a plan the MIP proves best;
-    otherwise the beam's answer stands and ``how.notes`` says why.
+    With ``how.name`` "mip" or "cp" the beam's answer is replaced only by a plan that exact solver
+    proves best; otherwise the beam's answer stands and ``how.notes`` says why.
     """
     plans = search(ctx, exhaustive)
     if has_succession(ctx):
         o, v, _ = best_with_succession(ctx, plans)
     else:
         o, v = plans[0].order, plans[0].value
-    if how is None or how.name != "mip":
+    if how is None or how.name not in SOLVER_NAMES:
         return o, v, plans, "beam"
-    from .portfolio_mip import solve_mip  # imports this module
-
     beam = plans[0]
-    out = solve_mip(ctx, how.time_limit, start=beam if beam.order else None)
+    first = beam if beam.order else None
+    if how.name == "cp":
+        from .portfolio_cp import solve_cp  # imports this module
+
+        out = solve_cp(ctx, how.time_limit, start=first)
+    else:
+        from .portfolio_mip import solve_mip  # imports this module
+
+        out = solve_mip(ctx, how.time_limit, start=first)
+    who = SOLVER_NAMES[how.name]
     where = f"{label}: " if label else ""
     if out.status == "unsupported":
-        how.notes.append(f"{where}MIP not used: {out.note}; used the beam search")
+        how.notes.append(f"{where}{who} not used: {out.note}; used the beam search")
     elif out.status == "unreached":
         how.notes.append(
-            f"{where}MIP proved a bound E={out.bound:.3f} that no plan built one case at a "
+            f"{where}{who} proved a bound E={out.bound:.3f} that no plan built one case at a "
             f"time was found to reach (the program can run House work out of trial order); "
             f"used the beam search (E={beam.value:.3f}, not proved optimal)"
         )
+    elif out.status == "model_error" and out.note:
+        how.notes.append(
+            f"{where}{out.note}; used the beam search (E={beam.value:.3f}, not proved optimal). "
+            f"Please report this as a bug"
+        )
     elif out.status == "model_error":
         how.notes.append(
-            f"{where}MIP program is stricter than the search (its optimum E={out.bound:.3f} "
+            f"{where}{who} program is stricter than the search (its optimum E={out.bound:.3f} "
             f"is below a plan the search built); used the beam search (E={beam.value:.3f}, not "
             f"proved optimal). Please report this as a bug"
         )
     elif out.status != "optimal" or out.plan is None:
         limit = "" if how.time_limit is None else f" at its {how.time_limit:g} s time limit"
-        how.notes.append(f"{where}MIP stopped{limit} before proving a result; used the beam search")
-    elif out.plan.value < beam.value - 1e-9:  # never expected: every beam plan is feasible
         how.notes.append(
-            f"{where}MIP result E={out.plan.value:.3f} is below the beam's "
+            f"{where}{who} stopped{limit} before proving a result; used the beam search"
+        )
+    elif out.plan.value < beam.value - 1e-9:  # never expected: ties and near-ties keep the beam
+        how.notes.append(
+            f"{where}{who} result E={out.plan.value:.3f} is below the beam's "
             f"E={beam.value:.3f}; used the beam search"
         )
     else:
-        return out.plan.order, out.plan.value, [out.plan], "mip"
+        return out.plan.order, out.plan.value, [out.plan], how.name
     return o, v, plans, "beam"
 
 
@@ -1529,27 +1546,34 @@ def solve(
     allowed to change later cases; dropped reasons and sensitivity are reported for that order.
     ``sensitivities`` adds the one-notch tornado data for each scenario candidate.
 
-    ``solver="mip"`` runs the beam search and then the exact program of ``portfolio_mip``
-    (warm-started with the beam's best plan, ``time_limit`` CPU seconds per search) for the plan,
+    ``solver="mip"`` or ``"cp"`` runs the beam search and then the exact program of
+    ``portfolio_mip`` or ``portfolio_cp`` (warm-started with the beam's best plan, ``time_limit``
+    seconds per search: CPU time for the MIP, wall time for CP-SAT) for the plan,
     each sensitivity row and each what-if setting. It reports the single plan proved best, and
     keeps the beam's answer, with a note in ``solver_notes``, wherever the program times out,
     cannot model the portfolio or cannot prove a plan optimal.
     """
     if solver not in SOLVERS:
         raise PortfolioError(f"unknown solver {solver!r}; expected one of {', '.join(SOLVERS)}")
-    if solver == "mip" and exhaustive:
-        raise PortfolioError("--exhaustive and --solver mip cannot be combined")
+    if solver in SOLVER_NAMES and exhaustive:
+        raise PortfolioError(f"--exhaustive and --solver {solver} cannot be combined")
     if time_limit is not None and time_limit <= 0:
         raise PortfolioError("time limit must be positive")
+    if solver == "cp":
+        from .portfolio_cp import _cp
+
+        _cp()  # fail before the search when OR-Tools is not installed
     how = SolverChoice(solver, time_limit)
     pf, p0, p0e = loaded.pf, loaded.p0, loaded.p0_epochs
     ctx, dropped = make_ctx(pf, p0, p0e=p0e)
-    if solver == "mip":
+    if solver in SOLVER_NAMES:
         from .portfolio_mip import unsupported
 
         why = unsupported(ctx)
         if why is not None:  # say it once rather than for every sensitivity row
-            how = SolverChoice("beam", time_limit, [f"MIP not used: {why}; used the beam search"])
+            who = SOLVER_NAMES[solver]
+            why = why.replace("the MIP", who)
+            how = SolverChoice("beam", time_limit, [f"{who} not used: {why}; used the beam search"])
     order, _, plans, used = _best_value(ctx, exhaustive, how)
     dropped += _left_out(ctx, order)
     tops: list[PlanOut] = []
