@@ -13,9 +13,14 @@ All notable changes are listed here. The format follows
   scheduled: transmittal and pretrial delay the trial, no trial sits past `congress_end`, and
   a shared floor lets half-day or parallel trials run, pauses trials for reserved business and
   caps Rule XI committees. Slack and `NO_FIT` numbers count to the end of the Congress, and
-  report slots gain `sat_days` and a `floor_reserved` start reason. `senate_days_range` is
-  validated but not used yet. Portfolios without
-  these settings give the same results; `--solver mip` falls back to the beam when they are set.
+  report slots gain `sat_days` and a `floor_reserved` start reason. Portfolios without these
+  settings give the same results; `--solver mip` falls back to the beam when they are set.
+- Policy simulation of the recommended order (`policy` in the JSON): trial lengths drawn from
+  `senate_days_range`, Senate time released when a House vote fails, and `momentum` that shifts
+  later trials per earlier conviction or acquittal and per month toward a date. Fixed-`p` cases
+  may give `p_house`. It runs only when the recommended order uses one of these
+  (`policy_draws`, default 2,000), so other results do not change; with `policy_draws: 0` or
+  when it is skipped, `validate` and `portfolio` print a note.
 - An optional `cp` extra (`pip install impsolver[cp]`) that installs OR-Tools for the coming
   CP-SAT solver.
 - A security-scan workflow: Trivy scans the repository (locked dependencies, secrets,

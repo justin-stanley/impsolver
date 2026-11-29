@@ -67,7 +67,54 @@ How they are scheduled:
   slots for its whole run of `senate_days` Senate working days and waits for one otherwise.
 - The search's pruning compares the floor and committee use day by day, so the exact search stays
   exact. `--solver mip` does not model these settings and falls back to the beam with a note.
-- `senate_days_range` is validated but not used yet; `validate` and `portfolio` print a `note:`.
+- `senate_days_range` does not change the plan's calendar, which uses `senate_days`; the policy
+  simulation below draws from it.
+
+## Policy simulation
+
+The plan books a fixed calendar: each trial takes `senate_days` and the Senate time of a case is
+held even if its House vote fails. When a portfolio has a `senate_days_range`, a `p_house` or
+`momentum`, `portfolio` also simulates the recommended order as a policy over `policy_draws`
+draws (default 2,000; 0 turns it off, and `validate` and `portfolio` then print a note). Only the
+cases in the recommended order count. Each draw walks the order through time:
+
+- each trial's length is drawn from its `senate_days_range` (triangular: low, mode, high);
+- a case whose House vote fails holds no trial, and later trials move up;
+- a trial that no longer fits its deadline or `congress_end` is not held ("too late");
+- each held trial's chance moves on the logit scale by fatigue (−`fatigue_delta` per trial
+  already held in that draw) and by `momentum`. As in the plan, the shift applies to the overall
+  chance of removal; the House chance stays put, so the chance of conviction once impeached is
+  the shifted overall chance divided by the House chance (at most 1);
+- a case that holds no trial excludes nothing, and a case `after` it waits only for its House
+  vote.
+
+```yaml
+momentum:
+  conviction: 0.3    # added per earlier conviction in the same draw
+  acquittal: -0.3    # added per earlier acquittal in the same draw
+  per_month: 0.05    # added per month from start to the trial's first day
+  until: 2028-11-07  # stop the monthly build-up here
+candidates:
+  - {id: CASE-B, p: 0.4, p_house: 0.8, house_days: 10, senate_days: 8}
+```
+
+`p_house` is for fixed-`p` cases: the chance the House impeaches, so `p` (removal) may not exceed
+it. Without it the House always passes a fixed-`p` case. A scenario case's House result comes
+from its own simulation.
+
+Outcomes keep the joint simulation's correlation (one shared party-swing stream), and each
+scenario case's run is shifted to the plan's P0 as for the removals distribution. Each case's
+draw is reduced to its House result and a uniform number placed so that, at the case's base
+chance of removal once impeached, it is removed exactly when the joint simulation removed it; a
+shifted chance moves that cut-off. With fixed lengths, every House vote passing and no momentum,
+the simulated mean matches the plan's expected removals up to sampling noise (a test checks
+this).
+
+The result (`policy` in the JSON, "As a policy" in the text) gives expected removals and their
+distribution, and per case the chances it is impeached, tried, too late and removed, with the 10th
+to 90th percentile of its trial's last day. The search still ranks plans on the fixed calendar
+with count-based fatigue; momentum and time pressure only enter here. Succession rules and roster
+changes are not simulated as a policy yet, and `policy_note` says so.
 
 ## Which article counts
 

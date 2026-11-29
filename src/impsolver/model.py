@@ -508,6 +508,23 @@ class DaysRange(Strict):
         return self
 
 
+class Momentum(Strict):
+    """Shifts to each later trial's chance on the logit scale, applied in the policy simulation.
+
+    ``conviction`` and ``acquittal`` are added once per earlier conviction or acquittal in the same
+    draw (positive = easier). ``per_month`` is added per month from the portfolio's start to the
+    trial's first day, up to ``until`` (for example the next election).
+    """
+
+    conviction: float = 0.0
+    acquittal: float = 0.0
+    per_month: float = 0.0
+    until: LooseDate | None = None
+
+    def is_default(self) -> bool:
+        return self.conviction == 0.0 and self.acquittal == 0.0 and self.per_month == 0.0
+
+
 class Succession(Strict):
     on_removal_of: str
     becomes: str | None
@@ -523,6 +540,9 @@ class PortfolioCandidate(Strict):
     senate_days_range: DaysRange | None = None
     transmittal_days: int = Field(default=0, ge=0)
     pretrial_days: int = Field(default=0, ge=0)
+    # Fixed-p candidates only: the chance the House impeaches. P is then the chance of removal,
+    # so p <= p_house. Unset means the House always passes it (the policy simulation's default).
+    p_house: Prob | None = None
     release: LooseDate | None = None
     deadline: LooseDate | None = None
     weight: float = Field(default=1.0, gt=0.0)
@@ -537,6 +557,11 @@ class PortfolioCandidate(Strict):
     def _check(self) -> PortfolioCandidate:
         if (self.scenario is None) == (self.p is None):
             raise ValueError(f"candidate {self.id}: give exactly one of scenario or p")
+        if self.p_house is not None:
+            if self.p is None:
+                raise ValueError(f"candidate {self.id}: p_house needs a fixed p")
+            if self.p > self.p_house:
+                raise ValueError(f"candidate {self.id}: p is larger than p_house")
         r = self.senate_days_range
         if r is not None and self.senate_committee:
             raise ValueError(
@@ -583,6 +608,10 @@ class Portfolio(Strict):
     seed: int = 0
     calendar: Calendar = Calendar()
     senate: SenateFloor = SenateFloor()
+    momentum: Momentum = Momentum()
+    # Draws for the policy simulation, which runs when a candidate has senate_days_range or
+    # p_house, or momentum is set. 0 turns it off.
+    policy_draws: int = Field(default=2000, ge=0)
     roster_changes: list[RosterChange] = []
     candidates: list[PortfolioCandidate]
 

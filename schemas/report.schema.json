@@ -162,6 +162,78 @@
       "title": "CaseGates",
       "type": "object"
     },
+    "CasePolicy": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "p_house": {
+          "title": "P House",
+          "type": "number"
+        },
+        "p_tried": {
+          "title": "P Tried",
+          "type": "number"
+        },
+        "p_late": {
+          "title": "P Late",
+          "type": "number"
+        },
+        "p_removed": {
+          "title": "P Removed",
+          "type": "number"
+        },
+        "trial_end_p10": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trial End P10"
+        },
+        "trial_end_p50": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trial End P50"
+        },
+        "trial_end_p90": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trial End P90"
+        }
+      },
+      "required": [
+        "id",
+        "p_house",
+        "p_tried",
+        "p_late",
+        "p_removed"
+      ],
+      "title": "CasePolicy",
+      "type": "object"
+    },
     "ChamberCalendar": {
       "additionalProperties": false,
       "properties": {
@@ -786,6 +858,42 @@
       "title": "Member",
       "type": "object"
     },
+    "Momentum": {
+      "additionalProperties": false,
+      "description": "Shifts to each later trial's chance on the logit scale, applied in the policy simulation.\n\n``conviction`` and ``acquittal`` are added once per earlier conviction or acquittal in the same\ndraw (positive = easier). ``per_month`` is added per month from the portfolio's start to the\ntrial's first day, up to ``until`` (for example the next election).",
+      "properties": {
+        "conviction": {
+          "default": 0.0,
+          "title": "Conviction",
+          "type": "number"
+        },
+        "acquittal": {
+          "default": 0.0,
+          "title": "Acquittal",
+          "type": "number"
+        },
+        "per_month": {
+          "default": 0.0,
+          "title": "Per Month",
+          "type": "number"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until"
+        }
+      },
+      "title": "Momentum",
+      "type": "object"
+    },
     "PivotMember": {
       "description": "A non-PRO member at the binding gate, listed by the supplied probability of PRO.",
       "properties": {
@@ -855,6 +963,61 @@
         "slots"
       ],
       "title": "PlanOut",
+      "type": "object"
+    },
+    "PolicyResult": {
+      "properties": {
+        "order": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Order",
+          "type": "array"
+        },
+        "draws": {
+          "title": "Draws",
+          "type": "integer"
+        },
+        "expected_removals": {
+          "title": "Expected Removals",
+          "type": "number"
+        },
+        "sd": {
+          "title": "Sd",
+          "type": "number"
+        },
+        "probabilities": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Probabilities",
+          "type": "array"
+        },
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/CasePolicy"
+          },
+          "title": "Cases",
+          "type": "array"
+        },
+        "notes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "order",
+        "draws",
+        "expected_removals",
+        "sd",
+        "probabilities",
+        "cases"
+      ],
+      "title": "PolicyResult",
       "type": "object"
     },
     "Portfolio": {
@@ -964,6 +1127,21 @@
             "reserved": []
           }
         },
+        "momentum": {
+          "$ref": "#/$defs/Momentum",
+          "default": {
+            "conviction": 0.0,
+            "acquittal": 0.0,
+            "per_month": 0.0,
+            "until": null
+          }
+        },
+        "policy_draws": {
+          "default": 2000,
+          "minimum": 0,
+          "title": "Policy Draws",
+          "type": "integer"
+        },
         "roster_changes": {
           "default": [],
           "items": {
@@ -1066,6 +1244,20 @@
           "minimum": 0,
           "title": "Pretrial Days",
           "type": "integer"
+        },
+        "p_house": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "P House"
         },
         "release": {
           "anyOf": [
@@ -2400,6 +2592,29 @@
       },
       "title": "Solver Notes",
       "type": "array"
+    },
+    "policy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PolicyResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "policy_note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Policy Note"
     }
   },
   "required": [
