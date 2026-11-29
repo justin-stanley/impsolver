@@ -48,7 +48,6 @@ from .portfolio import (
     PortfolioError,
     PortfolioResult,
     change_dates,
-    pending_senate_warning,
     roster_label,
     roster_preps,
 )
@@ -215,9 +214,6 @@ def _validate_portfolio(path: str) -> tuple[str, list[str]]:
             msg = str(e) if not isinstance(e, KeyError) else f"unknown key {e}"
             raise CliError(f"{path}: candidate {c.id}: {msg}") from e
         warnings += [f"candidate {c.id}: {w}" for w in prep.warnings]
-    pending = pending_senate_warning(pf)
-    if pending:  # a note, not a warning: the file is valid
-        print(f"note: {pending}", file=sys.stderr)
     for w in warnings:
         print(f"warning: {w}", file=sys.stderr)
     return f"portfolio ok: {len(pf.candidates)} candidates, {n_scen} scenarios", warnings
@@ -433,9 +429,6 @@ def cmd_portfolio(a: argparse.Namespace) -> int:
     for cid, prep in loaded.preps.items():
         for w in prep.warnings:
             print(f"warning: candidate {cid}: {w}", file=sys.stderr)
-    pending = pending_senate_warning(loaded.pf)
-    if pending:
-        print(f"note: {pending}", file=sys.stderr)
     # The tornado runs are only shown on the page and in JSON; skip them for plain text.
     if a.solver == "mip" and a.exhaustive:
         raise CliError("--exhaustive and --solver mip cannot be combined")
@@ -487,6 +480,25 @@ def cmd_portfolio(a: argparse.Namespace) -> int:
             )
             out.append("  " + "  ".join(f"P({k})={q:.3f}" for k, q in enumerate(rd.probabilities)))
             out += [f"  note: {n}" for n in rd.notes]
+        if r.policy is not None:
+            pol = r.policy
+            out.append(
+                f"\nAs a policy ({pol.draws} draws): E[removals]={pol.expected_removals:.3f}, "
+                f"sd {pol.sd:.3f}"
+            )
+            for cp in pol.cases:
+                when = (
+                    f"  trial ends {cp.trial_end_p10}..{cp.trial_end_p90} (10-90%)"
+                    if cp.trial_end_p10
+                    else ""
+                )
+                out.append(
+                    f"  {cp.id:12} impeached {cp.p_house:.2f}  tried {cp.p_tried:.2f}  "
+                    f"too late {cp.p_late:.2f}  removed {cp.p_removed:.3f}{when}"
+                )
+            out += [f"  note: {n}" for n in pol.notes]
+        elif r.policy_note:
+            out.append(f"\nPolicy simulation skipped: {r.policy_note}")
         return "\n".join(out)
 
     _emit(a, r, text)

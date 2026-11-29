@@ -1,16 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Justin Stanley
 # SPDX-License-Identifier: MIT
-"""The Senate floor settings: validation, and the note while the scheduler ignores them."""
+"""Validation of the Senate floor settings."""
 
-from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from impsolver.cli import main
 from impsolver.model import Portfolio, SenateFloor
-from impsolver.portfolio import pending_senate_settings, pending_senate_warning
 
 
 def pf(senate: dict[str, Any] | None = None, **cand: Any) -> Portfolio:
@@ -30,8 +27,7 @@ def test_defaults_are_one_full_day_trial_at_a_time() -> None:
     assert (s.floor_capacity, s.trial_share, s.max_concurrent_trials) == (1.0, 1.0, 1)
     assert s.committee_capacity is None and s.congress_end is None and s.reserved == []
     p = pf()
-    assert p.senate.is_default() and pending_senate_settings(p) == []
-    assert pending_senate_warning(p) is None
+    assert p.senate.is_default()
 
 
 def test_full_settings_parse() -> None:
@@ -50,7 +46,6 @@ def test_full_settings_parse() -> None:
     )
     assert p.senate.reserved[0].label == "approps"
     assert p.candidates[0].senate_days_range is not None
-    assert pending_senate_settings(p) == ["candidate a: senate_days_range"]
 
 
 @pytest.mark.parametrize(
@@ -72,18 +67,3 @@ def test_full_settings_parse() -> None:
 def test_bad_settings_are_rejected(senate: dict[str, Any], cand: dict[str, Any], msg: str) -> None:
     with pytest.raises(ValidationError, match=msg):
         pf(senate, **cand)
-
-
-def test_cli_notes_settings_not_scheduled_yet(
-    capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
-    f = tmp_path / "pf.yaml"
-    f.write_text(
-        "schema_version: 1\nstart: 2027-01-04\ndeadline: 2028-12-15\ndraws: 200\n"
-        "candidates:\n  - {id: a, p: 0.5, house_days: 5, senate_days: 5,\n"
-        "      senate_days_range: {low: 4, mode: 5, high: 9}}\n"
-    )
-    for args in (["validate", "--portfolio", str(f)], ["portfolio", str(f)]):
-        assert main(args) == 0
-        err = capsys.readouterr().err
-        assert "note: " in err and "candidate a: senate_days_range" in err

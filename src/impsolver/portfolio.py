@@ -35,6 +35,8 @@ from .model import (
     RosterChange,
 )
 from .paths import path_for
+from .policy import PolicyResult, needs_policy, simulate_policy
+from .policy import unsupported as policy_unsupported
 from .prepare import Prepared, load_parts, prepare, prepare_objects
 from .results import DeterministicArticle, SimArticle
 from .simulate import (
@@ -64,25 +66,6 @@ def _fatigued(p0: float, delta: float, m: int) -> float:
     if p0 <= 0.0 or p0 >= 1.0 or delta == 0.0 or m == 0:
         return p0
     return sigmoid(logit(p0) - delta * m)
-
-
-def pending_senate_settings(pf: Portfolio) -> list[str]:
-    """Senate settings in ``pf`` that the scheduler accepts but does not use yet."""
-    return [
-        f"candidate {c.id}: senate_days_range"
-        for c in pf.candidates
-        if c.senate_days_range is not None
-    ]
-
-
-def pending_senate_warning(pf: Portfolio) -> str | None:
-    found = pending_senate_settings(pf)
-    if not found:
-        return None
-    return (
-        "these Senate settings are validated but not scheduled yet, so results ignore them: "
-        + ", ".join(found)
-    )
 
 
 def floor_mode(pf: Portfolio) -> bool:
@@ -501,15 +484,25 @@ def _first_room(ctx: Ctx, st: LaneState, day: dt.date) -> dt.date:
 
 
 def place(
-    ctx: Ctx, cid: str, st: LaneState, attempt: int, not_before: dt.date | None = None
+    ctx: Ctx,
+    cid: str,
+    st: LaneState,
+    attempt: int,
+    not_before: dt.date | None = None,
+    senate_days: int | None = None,
+    house: tuple[dt.date, dt.date, tuple[dt.date, ...]] | None = None,
 ) -> tuple[Slot, LaneState] | None:
     """Schedule candidate ``cid`` after everything in ``st``; None if it misses its deadline.
 
     ``not_before`` is the earliest day its House work may start (used when a plan is revised
-    after a verdict).
+    after a verdict). ``senate_days`` replaces the candidate's trial (or committee) length, and
+    ``house`` a House phase already placed with ``place_house``; the policy simulation uses both.
     """
     c = ctx.cands[cid]
-    house = place_house(ctx, cid, st, not_before)
+    if senate_days is not None:
+        c = c.model_copy(update={"senate_days": senate_days})
+    if house is None:
+        house = place_house(ctx, cid, st, not_before)
     if house is None:
         return None
     h_start, h_end, lanes = house
@@ -1195,6 +1188,10 @@ class PortfolioResult(BaseModel):
     # was not used (one note per search that fell back to the beam).
     solver: str = "beam"
     solver_notes: list[str] = []
+    # The recommended order simulated as a policy (see ``policy``), when the portfolio has trial
+    # length ranges, House chances or momentum; ``policy_note`` says why it was skipped.
+    policy: PolicyResult | None = None
+    policy_note: str | None = None
 
 
 # ------------------------------------------------------------------- top level
@@ -1574,6 +1571,10 @@ def solve(
         res.succession_order, res.succession_value, res.decision_tree = list(order), v, tree
     if joint and order:
         res.removals_dist = removals_dist(loaded, ctx, order)
+        if needs_policy(pf):
+            res.policy_note = policy_unsupported(ctx)
+            if res.policy_note is None:
+                res.policy = simulate_policy(loaded, ctx, order)
     if sensitivities:
         res.tornado = tornadoes(loaded, ctx, order)
         res.what_if = what_if_rows(pf, p0, order, exhaustive, p0e, how)
