@@ -16,7 +16,7 @@ from collections.abc import Iterable
 
 from .compare import Comparison, PortfolioSide, ScenarioSide
 from .model import Portfolio
-from .portfolio import PlanOut, PortfolioResult, Slot, TreeNode, excluded_reason_text
+from .portfolio import PlanOut, PortfolioResult, Slot, TreeNode, excluded_reason_text, roster_label
 from .tornado import TORNADO_NOTE, Tornado, tornado_note
 from .views_floor import (
     CALENDAR_KEY,
@@ -163,7 +163,7 @@ def slot_table(slots: Iterable[Slot], res: PortfolioResult) -> str:
     rows = "".join(
         f"<tr><td>{e(_label(res, s.id))}</td><td>{s.house_start} to {s.house_end}</td>"
         f"<td>{s.trial_start} to {s.trial_end}</td><td class=num>{_pct(s.p0)}"
-        + (f"<br>(roster from {res.epochs[s.epoch - 1]})" if s.epoch else "")
+        + (f"<br>({roster_label(res.epochs, s.house_epoch, s.epoch)})" if s.epoch else "")
         + "</td>"
         f"<td class=num>{_pct(s.p)}</td><td class=num>{s.weight:g}</td></tr>"
         for s in slots

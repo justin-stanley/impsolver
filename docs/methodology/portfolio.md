@@ -105,27 +105,25 @@ roster_changes:
     seat: {id: SEN-NEW-1, name: Placeholder successor, party: B}  # fills a vacancy
   - {date: 2027-05-01, chamber: senate, vacate: SEN-A-12,          # one member replaces another
      seat: {id: SEN-NEW-2, name: Placeholder member, party: A}}
+  - {date: 2027-02-10, chamber: house, vacate: REP-B-31}       # a House seat falls vacant
 ```
-
-Only Senate changes are accepted for now. A case's roster is chosen by the day its Senate trial
-starts, which is after its House vote, so a House change could be applied to a vote that has
-already happened ([issue #15](https://github.com/justin-stanley/impsolver/issues/15)).
 
 `vacate` names a member of the scenario's composition and adds one vacancy; `seat` is a full
 member entry (the same fields as in a composition) and fills one vacancy. Give both to replace a
-member. Changes are cumulative: each one applies to every scenario case whose Senate trial starts
-on or after its date, and changes on the same date apply in the order listed. Cases with a fixed
-`p` are not affected.
+member. Changes are cumulative, and changes on the same date apply in the order listed. A Senate
+change applies to every scenario case whose trial starts on or after its date. A House change
+applies to every scenario case whose House vote falls on or after its date; the House votes on the
+last day of the case's House phase. Cases with a fixed `p` are not affected.
 
 The distinct dates split the window into roster epochs. Epoch 0 is the scenario's own
-composition; epoch *k* starts on the *k*-th date. P₀ is simulated once per case and epoch, with
-the same seed, and a case scheduled with its trial starting on day *t* uses the P₀ of the epoch in
-force on *t*. Fatigue then applies as usual. Some consequences:
+composition; epoch *k* starts on the *k*-th date. A scheduled case meets two of them: the epoch in
+force on its House vote, for its House gates, and the epoch in force when its trial starts, for its
+Senate gates. The vote comes first, so the House epoch is never the later one. P₀ is simulated once
+per case and pair of epochs, with the same seed, and fatigue then applies as usual. Without House
+changes only the trial's epoch matters. Some consequences:
 
-- **The whole case uses one roster**, the one in force on the trial's first day, House votes
-  included. A House change dated between a case's House vote and its trial is therefore counted
-  for that case even though the House had already voted. This keeps one P₀ per slot; put House
-  changes on or before the start of the House phase they should affect.
+- **Each chamber votes on its own roster.** A House change dated after a case's House vote does
+  not reach it, even though its trial comes later; a Senate change dated before the trial does.
 - **P depends on the schedule.** The same case can be worth more or less depending on where it
   sits in the order, and the search may delay a case behind another one so its trial starts after
   a helpful vacancy (the solver never adds idle days: a case still starts as early as its lanes
@@ -137,8 +135,11 @@ force on *t*. Fatigue then applies as usual. Some consequences:
 - `LOW_P` uses the highest P₀ over all epochs: a case is dropped only if no roster gives it a
   chance of at least `p_floor`.
 - The gate-path and pivot panels describe epoch 0. The plan tables show each slot's own P₀ and
-  note the roster date it used; the joint removals distribution simulates each trial against its
-  own epoch's roster.
+  note the roster dates it used (the House roster's and the Senate roster's when there are House
+  changes); the joint removals distribution simulates each trial against its own rosters.
+- In the report, `p0_epochs` holds one P₀ per epoch, or with House changes one per pair of
+  epochs, flattened: House epoch *h* and Senate epoch *e* sit at *h* × (number of dates + 1) + *e*.
+  Each slot gives `epoch` (the trial's) and `house_epoch` (the House vote's).
 
 Pruning has to allow for epochs. Without roster changes, a partial plan that frees the House and
 Senate no later than another, with at least the same value, is at least as good for every
@@ -147,8 +148,11 @@ next trial before a vacancy that would have helped it. The search therefore prun
 only when it leads by a margin. Run from the plan with earlier lanes, the same continuation
 starts every trial no later, so it can only lose where a case's P rises from one epoch to a later
 one. The margin is, for each case not yet scheduled, its largest such rise in fatigued P over the
-epochs a later trial can still reach, times its weight. It is zero once the Senate frees up on or
-after the last change date, and zero for cases whose P only falls (for example a vacancy among
+epochs a later trial can still reach, times its weight. With House changes the same holds for
+the House votes, which also come no later, so the margin covers rises from one pair of epochs to a
+pair no earlier in either chamber, from the epochs in which the plan frees its first House lane
+and the Senate. It is zero once the Senate frees up on or after the last change date (without
+House changes), and zero for cases whose P only falls (for example a vacancy among
 supporters), so pruning is then as before. The optimistic bound uses each case's best P₀ over all
 epochs. With no `roster_changes` the search and its results are unchanged. When P rises after a
 change the exact search prunes less: with 10 cases (the exact limit) one search took about 4 s

@@ -300,20 +300,117 @@ def test_low_p_uses_best_epoch() -> None:
 # ------------------------------------------------------------- PR #14 review fixes
 
 
-def test_house_changes_are_rejected() -> None:
-    base: dict[str, Any] = {
-        "schema_version": 1,
-        "start": "2027-01-04",
-        "deadline": "2027-12-17",
-        "candidates": [{"id": "a", "p": 0.5, "house_days": 5, "senate_days": 5}],
-    }
-    with pytest.raises(ValidationError, match="issues/15"):
-        Portfolio.model_validate(
-            {**base, "roster_changes": [{"date": "2027-03-20", "chamber": "house", "vacate": "X"}]}
-        )
-    Portfolio.model_validate(
-        {**base, "roster_changes": [{"date": "2027-03-20", "chamber": "senate", "vacate": "X"}]}
+# ------------------------------------------------------------------- House changes (#15)
+
+# The House splits 217 pro / 218 con: the motion to table carries and the article fails. With two
+# con seats vacant, 217 to 216 defeats the motion and adopts the article.
+HOUSE_COMP = COMP.replace("{A: 300, B: 135}", "{A: 217, B: 218}")
+TWO_HOUSE_CON = (
+    "  - {{date: {d}, chamber: house, vacate: B-001}}\n"
+    "  - {{date: {d}, chamber: house, vacate: B-002}}\n"
+)
+
+
+def _write_house(tmp: Path, changes: str, convicts: bool = True) -> Path:
+    """With ``convicts`` the Senate splits 67 to 33, so the House alone decides the case."""
+    pf = _write(tmp, changes)
+    comp = HOUSE_COMP.replace("{A: 66, B: 34}", "{A: 67, B: 33}") if convicts else HOUSE_COMP
+    (tmp / "comp.yaml").write_text(comp)
+    return pf
+
+
+def test_house_change_applies_by_the_house_vote(tmp_path: Path) -> None:
+    """Both orders hold s2's House vote on 2027-01-08 and start its trial on 01-09 or 01-15."""
+    before = load(_write_house(tmp_path, TWO_HOUSE_CON.format(d="2027-01-06")))
+    assert before.p0["s2"] == 0.0
+    # Flattened (House epoch, Senate epoch) pairs over one date: (0,0), (0,1), (1,0), (1,1).
+    # (1,0) never occurs, since the House votes before the trial; it repeats (0,0).
+    assert before.p0_epochs["s2"] == [0.0, 0.0, 0.0, 1.0]
+    res = solve(before, joint=False)
+    assert res.plans[0].expected_removals == pytest.approx(1.5)
+    slot = {s.id: s for s in res.plans[0].slots}["s2"]
+    assert slot.house_end == D(2027, 1, 8) and slot.house_epoch == 1 and slot.p == 1.0
+    # A House change after the House vote never reaches the case, though every trial follows it.
+    after = load(_write_house(tmp_path, TWO_HOUSE_CON.format(d="2027-01-09")))
+    res = solve(after, joint=False)
+    assert res.plans[0].expected_removals == pytest.approx(0.5)
+    assert all(s.house_epoch == 0 for p in res.plans for s in p.slots)
+
+
+def test_house_and_senate_changes_combine(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """s2 needs the House vacancies by its vote and the Senate vacancy by its trial."""
+    changes = TWO_HOUSE_CON.format(d="2027-01-06") + VACATE_CON
+    pf = _write_house(tmp_path, changes, convicts=False)
+    loaded = load(pf)
+    assert len(loaded.p0_epochs["s2"]) == 9  # two dates: (House epoch, Senate epoch) in 0..2
+    res = solve(loaded)
+    best = res.plans[0]
+    assert best.order == ["filler", "s2"] and best.expected_removals == pytest.approx(1.5)
+    slot = {s.id: s for s in best.slots}["s2"]
+    assert (slot.house_epoch, slot.epoch, slot.p) == (1, 2, 1.0)
+    other = next(p for p in res.plans if p.order[0] == "s2")
+    assert (other.slots[0].house_epoch, other.slots[0].epoch, other.slots[0].p) == (1, 1, 0.0)
+    assert res.removals_dist is not None
+    assert res.removals_dist.mean == pytest.approx(1.5, abs=0.1)
+    label = "House roster from 2027-01-06, Senate roster from 2027-01-13"
+    assert label in render(res, loaded.pf)
+    assert any(label in n for n in res.tornado["s2"].notes)
+    assert res.tornado["s2"].base == pytest.approx(1.0)
+    assert main(["portfolio", str(pf)]) == 0
+    assert label in capsys.readouterr().out
+    assert main(["validate", "--portfolio", str(pf)]) == 0
+
+
+def test_house_changes_keep_the_mip_out(tmp_path: Path) -> None:
+    from impsolver.portfolio_mip import unsupported
+
+    loaded = load(_write_house(tmp_path, TWO_HOUSE_CON.format(d="2027-01-06")))
+    ctx, _ = make_ctx(loaded.pf, loaded.p0, p0e=loaded.p0_epochs)
+    assert "roster" in (unsupported(ctx) or "")
+
+
+def _pf_house(n: int, rng: random.Random, n_dates: int) -> Portfolio:
+    p = _pf(n, rng, n_dates)
+    changes = [
+        rc.model_copy(update={"chamber": rng.choice(["house", "senate"])})
+        for rc in p.roster_changes
+    ]
+    changes[0] = changes[0].model_copy(update={"chamber": "house"})
+    return p.model_copy(update={"roster_changes": changes})
+
+
+@pytest.mark.parametrize("seed", range(80))
+def test_pruned_search_matches_exhaustive_with_house_changes(seed: int) -> None:
+    rng = random.Random(1000 + seed)
+    p = _pf_house(rng.randint(3, 6), rng, rng.randint(1, 3))
+    n = len({rc.date for rc in p.roster_changes})
+    vals = [0.0, 0.1, 0.5, 0.9, 1.0]
+    p0e = {c.id: [rng.choice(vals) for _ in range((n + 1) ** 2)] for c in p.candidates}
+    p0 = {k: v[0] for k, v in p0e.items()}
+    ctx, _ = make_ctx(p, p0, p0e=p0e)
+    pruned = search(ctx)[0].value
+    full = search(ctx, exhaustive=True)[0].value
+    assert pruned == pytest.approx(full, abs=1e-9)
+
+
+def test_house_row_length_is_checked() -> None:
+    p = Portfolio.model_validate(
+        {
+            "schema_version": 1,
+            "start": "2027-01-04",
+            "deadline": "2027-12-17",
+            "roster_changes": [{"date": "2027-01-15", "chamber": "house", "vacate": "x"}],
+            "candidates": [{"id": "c", "p": 0.2, "house_days": 1, "senate_days": 2}],
+        }
     )
+    with pytest.raises(PortfolioError, match="2 epoch P0 values for 4"):
+        make_ctx(p, {"c": 0.2}, p0e={"c": [0.2, 0.3]})
+    ctx, _ = make_ctx(p, {"c": 0.2}, p0e={"c": [0.2, 0.2, 0.9, 0.9]})
+    # The House vote can come after the change while the trial follows; P rises with the House.
+    assert _slack(ctx, frozenset(), 0, 0) == pytest.approx(0.7)
+    assert _slack(ctx, frozenset(), 1, 1) == 0.0
 
 
 def test_compare_plans_uses_the_epoch_p0(tmp_path: Path) -> None:

@@ -12,6 +12,12 @@ All notable changes are listed here. The format follows
   report contract's `GateDetail` gains `presiding_officer` (#3).
 - `flips --constraint` takes per-chamber caps, `house:R<=5` and `senate:R<=5`. A plain `R<=5`
   still caps both chambers together, and both forms can be combined (#5).
+- Portfolio `roster_changes` accept House seat changes. A case's House gates use the House
+  roster in force on its House vote (the last day of its House phase), and its Senate gates the
+  Senate roster in force when its trial starts, so P₀ is simulated per pair of epochs. Slots gain
+  `house_epoch`, decision-tree nodes `tried_house_epoch`, and with House changes `p0_epochs`
+  holds one value per pair of epochs, flattened. Portfolios without House changes are unchanged
+  (#15).
 
 ### Changed
 - `flips.parse_constraints` returns caps keyed by `(chamber, bloc)`, with chamber `None` for a

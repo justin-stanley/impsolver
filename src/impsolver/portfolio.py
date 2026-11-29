@@ -161,25 +161,63 @@ def apply_changes(comp: Composition, changes: list[RosterChange], who: str) -> C
     )
 
 
-def epoch_preps(pf: Portfolio, scenario: str | Path, who: str) -> list[Prepared]:
-    """The scenario prepared against the roster of each epoch after the first, in order.
+def has_house_changes(pf: Portfolio) -> bool:
+    return any(rc.chamber == "house" for rc in pf.roster_changes)
 
-    Changes are applied to the raw composition before preparation, so a defection prior (if any)
-    is applied to each epoch's roster the same way; a new member without an alignment record keeps
-    their party prior.
+
+def roster_pairs(pf: Portfolio) -> list[tuple[int, int]]:
+    """The (House epoch, Senate epoch) pairs a case can meet, other than (0, 0).
+
+    A case's House gates use the House roster in force on its House vote (the House phase's last
+    day) and its Senate gates the Senate roster in force when its trial starts. The vote comes
+    first, so the House epoch is never the later one. Without House changes the House epoch is
+    always 0.
+    """
+    n = len(change_dates(pf))
+    if not has_house_changes(pf):
+        return [(0, e) for e in range(1, n + 1)]
+    return [(h, e) for e in range(n + 1) for h in range(e + 1) if (h, e) != (0, 0)]
+
+
+def pair_index(n_dates: int, house_epoch: int, epoch: int) -> int:
+    """Where P0 for a roster pair sits in a flattened row of ``(n_dates + 1) ** 2`` values."""
+    return house_epoch * (n_dates + 1) + epoch
+
+
+def roster_preps(pf: Portfolio, scenario: str | Path, who: str) -> dict[tuple[int, int], Prepared]:
+    """The scenario prepared against each roster pair of :func:`roster_pairs`.
+
+    House changes up to the House epoch and Senate changes up to the Senate epoch are applied to
+    the raw composition before preparation, so a defection prior (if any) is applied to each
+    roster the same way; a new member without an alignment record keeps their party prior.
     """
     rules, comp, scen, align = load_parts(scenario)
     ordered = sorted(pf.roster_changes, key=lambda rc: rc.date)
-    return [
-        prepare_objects(
-            rules,
-            apply_changes(comp, [rc for rc in ordered if rc.date <= d], who),
-            scen,
-            align,
-            str(scenario),
-        )
-        for d in change_dates(pf)
-    ]
+    dates = change_dates(pf)
+    cache: dict[tuple[int, ...], Prepared] = {}
+    out: dict[tuple[int, int], Prepared] = {}
+    for h, e in roster_pairs(pf):
+        keep: list[int] = []
+        for i, rc in enumerate(ordered):
+            upto = h if rc.chamber == "house" else e
+            if upto > 0 and rc.date <= dates[upto - 1]:
+                keep.append(i)
+        key = tuple(keep)
+        if key not in cache:
+            changed = apply_changes(comp, [ordered[i] for i in keep], who)
+            cache[key] = prepare_objects(rules, changed, scen, align, str(scenario))
+        out[(h, e)] = cache[key]
+    return out
+
+
+def roster_label(dates: tuple[dt.date, ...] | list[dt.date], house_epoch: int, epoch: int) -> str:
+    """Words for a slot's roster pair, or "" for the scenario's own rosters."""
+    parts = []
+    if house_epoch:
+        parts.append(f"House roster from {dates[house_epoch - 1]}")
+    if epoch:
+        parts.append(f"{'Senate roster' if house_epoch else 'roster'} from {dates[epoch - 1]}")
+    return ", ".join(parts)
 
 
 # ---------------------------------------------------------------------- schedule
@@ -209,6 +247,8 @@ class Slot(BaseModel):
     weight: float
     attempt: int
     epoch: int = 0  # roster epoch of the trial's first day (0 = the scenario's own roster)
+    # Roster epoch of the House vote (the House phase's last day); always 0 without House changes.
+    house_epoch: int = 0
     # Report contract (filled by ``contract.annotate`` on reported plans; None elsewhere).
     house_lane: int | None = None  # 1-based
     house_days: int | None = None  # House session days from house_start to house_end
@@ -234,19 +274,39 @@ class Ctx:
     scale: float = 1.0
     eligible: list[str] = field(default_factory=list)
     # P0 per roster epoch (index 0 = no change yet); candidates not listed use ``p0`` throughout.
+    # With House changes a row holds one P0 per (House epoch, Senate epoch) pair, flattened (see
+    # ``pair_index``).
     p0e: dict[str, tuple[float, ...]] = field(default_factory=dict)
     dates: tuple[dt.date, ...] = ()
+    house_changes: bool = False
 
-    def p0_at(self, cid: str, day: dt.date) -> tuple[int, float]:
-        """(epoch, P0) for a trial of ``cid`` that starts on ``day``."""
+    def p0_of(self, cid: str, house_epoch: int, epoch: int) -> float:
+        row = self.p0e.get(cid)
+        if not row:
+            return self.p0[cid]
+        if self.house_changes:
+            return row[pair_index(len(self.dates), house_epoch, epoch)]
+        return row[epoch]
+
+    def p0_at(self, cid: str, vote: dt.date, day: dt.date) -> tuple[int, int, float]:
+        """(House epoch, epoch, P0) for ``cid`` with its House vote on ``vote`` and its trial
+        starting on ``day``."""
         e = epoch_of(self.dates, day)
-        row = self.p0e.get(cid)
-        return e, (row[e] if row else self.p0[cid])
+        h = epoch_of(self.dates, vote) if self.house_changes else 0
+        return h, e, self.p0_of(cid, h, e)
 
-    def p0_range(self, cid: str, from_epoch: int = 0) -> tuple[float, float]:
-        """Lowest and highest P0 of ``cid`` over epochs ``from_epoch`` and later."""
-        row = self.p0e.get(cid)
-        vals = row[from_epoch:] if row else (self.p0[cid],)
+    def pairs_from(self, from_epoch: int = 0, from_house: int = 0) -> list[tuple[int, int]]:
+        """Roster pairs (House epoch, epoch) no earlier than the given epochs, in order."""
+        n = len(self.dates)
+        if not self.house_changes:
+            return [(0, e) for e in range(from_epoch, n + 1)]
+        return [(h, e) for e in range(from_epoch, n + 1) for h in range(from_house, e + 1)]
+
+    def p0_range(self, cid: str, from_epoch: int = 0, from_house: int = 0) -> tuple[float, float]:
+        """Lowest and highest P0 of ``cid`` over roster pairs from the given epochs on."""
+        if not self.p0e.get(cid):
+            return self.p0[cid], self.p0[cid]
+        vals = [self.p0_of(cid, h, e) for h, e in self.pairs_from(from_epoch, from_house)]
         return min(vals), max(vals)
 
     def days(self, n: int) -> int:
@@ -305,7 +365,7 @@ def place(
         t_end = ctx.cals.trial.nth_from(t_start, ctx.days(c.senate_days))
     if t_end >= FAR or t_end > ctx.deadline(c):
         return None
-    epoch, p0 = ctx.p0_at(cid, t_start)
+    house_epoch, epoch, p0 = ctx.p0_at(cid, h_end, t_start)
     slot = Slot(
         id=cid,
         house_start=h_start,
@@ -317,6 +377,7 @@ def place(
         weight=c.weight,
         attempt=attempt,
         epoch=epoch,
+        house_epoch=house_epoch,
     )
     new = LaneState(lanes, t_end + dt.timedelta(days=1), st.trial_end + ((cid, t_end),))
     return slot, new
@@ -372,25 +433,34 @@ def _watched(ctx: Ctx, subset: frozenset[str]) -> frozenset[str]:
     return frozenset(out)
 
 
-def _slack(ctx: Ctx, subset: frozenset[str], from_epoch: int) -> float:
+def _slack(ctx: Ctx, subset: frozenset[str], from_epoch: int, from_house: int = 0) -> float:
     """Most a dominated plan's continuation can gain over the dominating plan's from epochs.
 
     The dominating plan ``a`` frees every lane no later than ``b``, so the same continuation run
     from ``a`` starts each trial no later than from ``b``: in epochs i <= j with
-    i >= ``from_epoch`` (the epoch in which ``a`` frees the Senate). A candidate can therefore gain
-    at most its largest rise in fatigued P from an epoch to a later one, at whatever attempt number
-    it runs. Zero without roster changes, once only the last epoch remains, or when P never rises.
+    i >= ``from_epoch`` (the epoch in which ``a`` frees the Senate). With House changes the same
+    holds for each House vote, from ``from_house`` (the epoch in which ``a`` frees its first House
+    lane) on, so a roster pair from ``a`` is no later in either chamber than the pair from ``b``.
+    A candidate can therefore gain at most its largest rise in fatigued P from a pair to a later
+    one, at whatever attempt number it runs. Zero without roster changes, once only one pair
+    remains, or when P never rises.
     """
-    if not ctx.dates or from_epoch >= len(ctx.dates):
+    if not ctx.dates or (from_epoch >= len(ctx.dates) and not ctx.house_changes):
         return 0.0
+    left = ctx.pairs_from(from_epoch, from_house)
     first, last = len(subset), max(len(subset), len(ctx.eligible) - 1)
     total = 0.0
     for cid in ctx.eligible:
         row = ctx.p0e.get(cid)
         if cid in subset or row is None or any(excluded_pair(ctx, cid, o) for o in subset):
             continue
-        tail = row[from_epoch:]
-        pairs = [(lo, hi) for i, lo in enumerate(tail) for hi in tail[i + 1 :] if hi > lo]
+        vals = {q: ctx.p0_of(cid, *q) for q in left}
+        pairs = [
+            (vals[a], vals[b])
+            for a in left
+            for b in left
+            if b != a and b[0] >= a[0] and b[1] >= a[1] and vals[b] > vals[a]
+        ]
         if not pairs:
             continue
         # Fatigue keeps the order of P but not the size of a rise, so check every rising pair.
@@ -427,13 +497,14 @@ def search(ctx: Ctx, exhaustive: bool = False) -> list[Plan]:
     found: list[Plan] = [root]
     use_beam = not exhaustive and len(ctx.eligible) > ctx.pf.exact_limit
     k = max(1, ctx.pf.top)
-    slacks: dict[tuple[frozenset[str], int], float] = {}
+    slacks: dict[tuple[frozenset[str], int, int], float] = {}
 
     def slack(key: frozenset[str], o: Plan) -> float:
         e = epoch_of(ctx.dates, o.state.senate_free)
-        if (key, e) not in slacks:
-            slacks[(key, e)] = _slack(ctx, key, e)
-        return slacks[(key, e)]
+        h = epoch_of(ctx.dates, min(o.state.house_free)) if ctx.house_changes else 0
+        if (key, e, h) not in slacks:
+            slacks[(key, e, h)] = _slack(ctx, key, e, h)
+        return slacks[(key, e, h)]
 
     while frontier:
         nxt: list[Plan] = []
@@ -521,6 +592,7 @@ class TreeNode(BaseModel):
     tried: list[str] = []
     tried_p: list[float] = []
     tried_epoch: list[int] = []
+    tried_house_epoch: list[int] = []
     verdict: dt.date | None = None
     order: list[str] = []
     reordered: bool = False
@@ -702,6 +774,7 @@ def evaluate_branching(
         tried: list[str] = []
         tried_p: list[float] = []
         tried_epoch: list[int] = []
+        tried_house: list[int] = []
         while items:
             it, items = items[0], items[1:]
             if it.sunk:
@@ -727,6 +800,7 @@ def evaluate_branching(
             tried.append(it.cid)
             tried_p.append(slot.p)
             tried_epoch.append(slot.epoch)
+            tried_house.append(slot.house_epoch)
             value += slot.weight * slot.p
             sched.append(
                 f"{it.cid} House {slot.house_start}..{slot.house_end}, "
@@ -773,6 +847,7 @@ def evaluate_branching(
                 tried=tried,
                 tried_p=tried_p,
                 tried_epoch=tried_epoch,
+                tried_house_epoch=tried_house,
                 verdict=verdict,
                 order=planned,
             )
@@ -785,10 +860,17 @@ def evaluate_branching(
             tried=tried,
             tried_p=tried_p,
             tried_epoch=tried_epoch,
+            tried_house_epoch=tried_house,
             order=planned,
         )
 
     return run([_Item(c) for c in order], initial_state(ctx), 0, 0, [])
+
+
+def _tried(nd: TreeNode) -> list[tuple[str, float, int, int]]:
+    """(case, P, epoch, House epoch) of each trial in a tree node."""
+    house = nd.tried_house_epoch or [0] * len(nd.tried)
+    return list(zip(nd.tried, nd.tried_p, nd.tried_epoch, house, strict=True))
 
 
 def has_succession(ctx: Ctx) -> bool:
@@ -881,7 +963,9 @@ class PortfolioResult(BaseModel):
     removals_dist: RemovalsDist | None = None
     exhaustive: bool
     p0: dict[str, float]
-    # With roster changes: the date each epoch after the first starts, and P0 per epoch.
+    # With roster changes: the date each epoch after the first starts, and P0 per epoch. With House
+    # changes each row holds one P0 per (House epoch, Senate epoch) pair, flattened: the value for
+    # House epoch h and Senate epoch e is at h * (len(epochs) + 1) + e.
     epochs: list[dt.date] = []
     p0_epochs: dict[str, list[float]] = {}
     gate_paths: dict[str, SimArticle] = {}
@@ -911,14 +995,15 @@ class Loaded:
     preps: dict[str, Prepared]
     p0: dict[str, float]
     gates: dict[str, SimArticle] = field(default_factory=dict)
-    # With roster changes: P0 for each epoch (index 0 = ``p0``) and the preps of epochs 1 and on.
+    # With roster changes: P0 for each epoch (index 0 = ``p0``; with House changes one per roster
+    # pair, see ``pair_index``) and the preps of each roster pair other than (0, 0).
     p0_epochs: dict[str, list[float]] = field(default_factory=dict)
-    epoch_preps: dict[str, list[Prepared]] = field(default_factory=dict)
+    epoch_preps: dict[str, dict[tuple[int, int], Prepared]] = field(default_factory=dict)
     source: str | None = None  # the portfolio file, when loaded from one
 
-    def prep_at(self, cid: str, epoch: int) -> Prepared | None:
-        if epoch > 0 and cid in self.epoch_preps:
-            return self.epoch_preps[cid][epoch - 1]
+    def prep_at(self, cid: str, epoch: int, house_epoch: int = 0) -> Prepared | None:
+        if (house_epoch, epoch) != (0, 0) and cid in self.epoch_preps:
+            return self.epoch_preps[cid][(house_epoch, epoch)]
         return self.preps.get(cid)
 
 
@@ -964,7 +1049,8 @@ def load(path: str | Path) -> Loaded:
     p0: dict[str, float] = {}
     gates: dict[str, SimArticle] = {}
     p0_epochs: dict[str, list[float]] = {}
-    later: dict[str, list[Prepared]] = {}
+    later: dict[str, dict[tuple[int, int], Prepared]] = {}
+    dates = change_dates(pf)
     for c in pf.candidates:
         if c.scenario is not None:
             spath = resolve(c.scenario, path)
@@ -974,21 +1060,35 @@ def load(path: str | Path) -> Loaded:
             assert sim is not None
             p0[c.id], gates[c.id] = p, sim
             if pf.roster_changes:
-                # One P0 per roster epoch, computed once here and looked up by trial start.
-                later[c.id] = epoch_preps(pf, spath, f"candidate {c.id}")
+                # One P0 per roster pair, computed once here and looked up by House vote and
+                # trial start.
+                later[c.id] = roster_preps(pf, spath, f"candidate {c.id}")
                 # Report warnings that only appear under a later roster (for example a new seat
                 # whose bloc has no prior), with the date the roster takes effect.
-                for d, ep in zip(change_dates(pf), later[c.id], strict=True):
+                for (h, e), ep in later[c.id].items():
                     for w in ep.warnings:
-                        if w not in prep.warnings:
-                            prep.warnings.append(f"roster from {d}: {w}")
-                p0_epochs[c.id] = [p] + [
-                    _p_removal_of(ep, c, pf.draws, gate=False)[0] for ep in later[c.id]
-                ]
+                        where = roster_label(dates, h, e)
+                        if w not in prep.warnings and f"{where}: {w}" not in prep.warnings:
+                            prep.warnings.append(f"{where}: {w}")
+                seen: dict[int, float] = {id(prep): p}
+                vals = {(0, 0): p}
+                for key, ep in later[c.id].items():
+                    if id(ep) not in seen:
+                        seen[id(ep)] = _p_removal_of(ep, c, pf.draws, gate=False)[0]
+                    vals[key] = seen[id(ep)]
+                n = len(dates)
+                if has_house_changes(pf):
+                    # A pair with the House epoch after the Senate one never occurs; it repeats
+                    # the value with both rosters at the Senate epoch.
+                    p0_epochs[c.id] = [
+                        vals[(min(h, e), e)] for h in range(n + 1) for e in range(n + 1)
+                    ]
+                else:
+                    p0_epochs[c.id] = [vals[(0, e)] for e in range(n + 1)]
         else:
             assert c.p is not None
             p0[c.id] = c.p
-    return Loaded(pf, preps, p0, gates, p0_epochs, later, str(path))
+    return Loaded(pf, preps, p0, gates, p0_epochs, later, source=str(path))
 
 
 def make_ctx(
@@ -1001,14 +1101,17 @@ def make_ctx(
     """Search context and the candidates dropped before search.
 
     ``p0e`` gives P0 per roster epoch for candidates whose P0 depends on the roster; a list must
-    have one entry per epoch (``len(change_dates(pf)) + 1``).
+    have one entry per epoch (``len(change_dates(pf)) + 1``), or with House changes one per
+    (House epoch, Senate epoch) pair (that number squared, see ``pair_index``).
     """
     cands = {c.id: c for c in pf.candidates}
     dates = change_dates(pf)
+    house = has_house_changes(pf)
+    want = (len(dates) + 1) ** 2 if house else len(dates) + 1
     rows = {k: tuple(v) for k, v in (p0e or {}).items()}
     for k, row in rows.items():
-        if len(row) != len(dates) + 1:
-            raise PortfolioError(f"candidate {k}: {len(row)} epoch P0 values for {len(dates) + 1}")
+        if len(row) != want:
+            raise PortfolioError(f"candidate {k}: {len(row)} epoch P0 values for {want}")
     ctx = Ctx(
         pf,
         cands,
@@ -1018,6 +1121,7 @@ def make_ctx(
         scale,
         p0e=rows,
         dates=dates,
+        house_changes=house,
     )
     dropped: list[Dropped] = []
     for c in pf.candidates:
@@ -1156,7 +1260,8 @@ def tornadoes(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> dict[str, Tor
     for c in loaded.pf.candidates:
         # A case in the order is measured under the roster in force when its trial starts.
         epoch = slots[c.id].epoch if c.id in slots else 0
-        prep = loaded.prep_at(c.id, epoch)
+        house_epoch = slots[c.id].house_epoch if c.id in slots else 0
+        prep = loaded.prep_at(c.id, epoch, house_epoch)
         if prep is None:
             continue
         art = c.article
@@ -1170,10 +1275,15 @@ def tornadoes(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> dict[str, Tor
             cid=c.id,
             label=prep.scenario.target.name,
             fatigue=fat,
-            base=loaded.p0_epochs[c.id][epoch] if c.id in loaded.p0_epochs else loaded.p0[c.id],
+            base=ctx.p0_of(c.id, house_epoch, epoch),
         )
-        if epoch > 0:
-            t.notes.append(f"roster from {ctx.dates[epoch - 1]} (in force at the trial's start)")
+        if epoch or house_epoch:
+            when = (
+                "in force at the House vote and the trial's start"
+                if house_epoch
+                else ("in force at the trial's start")
+            )
+            t.notes.append(f"{roster_label(ctx.dates, house_epoch, epoch)} ({when})")
         if fat is None:
             t.notes.append("not in the recommended order; measured alone")
         out[c.id] = t
@@ -1424,9 +1534,9 @@ def removals_dist(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> RemovalsD
     pf = loaded.pf
     _, tree = evaluate_branching(ctx, order)
     nodes = _tree_nodes(tree)
-    keys: list[tuple[str, float, int]] = []
+    keys: list[tuple[str, float, int, int]] = []
     for nd in nodes:
-        for key in zip(nd.tried, nd.tried_p, nd.tried_epoch, strict=True):
+        for key in _tried(nd):
             if key not in keys:
                 keys.append(key)
     if not keys:
@@ -1441,8 +1551,8 @@ def removals_dist(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> RemovalsD
             notes=[],
         )
     branches = len(nodes) > 1
-    fixed = sorted({cid for cid, _, _ in keys if cid not in loaded.preps})
-    if not branches and not any(cid in loaded.preps for cid, _, _ in keys):
+    fixed = sorted({k[0] for k in keys if k[0] not in loaded.preps})
+    if not branches and not any(k[0] in loaded.preps for k in keys):
         dist = poisson_binomial(tree.tried_p)
         mean = sum(k * v for k, v in enumerate(dist))
         sd = math.sqrt(sum((k - mean) ** 2 * v for k, v in enumerate(dist)))
@@ -1459,18 +1569,18 @@ def removals_dist(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> RemovalsD
     draws = pf.draws
     rng = np.random.Generator(np.random.PCG64(pf.seed))
     shared: dict[tuple[str, str], np.ndarray] = {}
-    for cid, _, e in keys:
-        prep = loaded.prep_at(cid, e)
+    for cid, _, e, h in keys:
+        prep = loaded.prep_at(cid, e, h)
         if prep is None:
             continue
         for ch, body in prep.comp.bodies.items():
             for m in body.roster:
                 shared.setdefault((ch, m.bloc), rng.standard_normal(draws))
-    outcome: dict[tuple[str, float, int], np.ndarray] = {}
-    for i, (cid, p, e) in enumerate(keys):
-        prep = loaded.prep_at(cid, e)
+    outcome: dict[tuple[str, float, int, int], np.ndarray] = {}
+    for i, (cid, p, e, h) in enumerate(keys):
+        prep = loaded.prep_at(cid, e, h)
         if prep is None:
-            outcome[(cid, p, e)] = rng.random(draws) < p
+            outcome[(cid, p, e, h)] = rng.random(draws) < p
             continue
         art = ctx.cands[cid].article
         arts = [art] if art is not None else list(prep.scenario.articles)
@@ -1479,15 +1589,15 @@ def removals_dist(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> RemovalsD
         raws = run_raw_articles(
             prep, arts, path, draws, pf.seed + 1000 + i, prep.scenario.rho, shift, shared
         )
-        outcome[(cid, p, e)] = any_complete(raws)
+        outcome[(cid, p, e, h)] = any_complete(raws)
     counts = np.zeros(draws, dtype=int)
 
     def walk(nd: TreeNode, mask: np.ndarray) -> None:
-        for key in zip(nd.tried, nd.tried_p, nd.tried_epoch, strict=True):
+        for key in _tried(nd):
             counts[mask] += outcome[key][mask]
         if nd.removed is not None and nd.not_removed is not None:
             j = nd.tried.index(nd.at)
-            hit = outcome[(nd.at, nd.tried_p[j], nd.tried_epoch[j])]
+            hit = outcome[_tried(nd)[j]]
             walk(nd.removed, mask & hit)
             walk(nd.not_removed, mask & ~hit)
 
@@ -1507,10 +1617,7 @@ def removals_dist(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> RemovalsD
         ind_sd = sd
         notes.append("no independent benchmark with succession branches; spread_ratio is 1")
     else:
-        qs = [
-            float(outcome[key].mean())
-            for key in zip(tree.tried, tree.tried_p, tree.tried_epoch, strict=True)
-        ]
+        qs = [float(outcome[key].mean()) for key in _tried(tree)]
         ind_sd = math.sqrt(sum(q * (1 - q) for q in qs))
     return RemovalsDist(
         probabilities=[float(x) for x in freq],

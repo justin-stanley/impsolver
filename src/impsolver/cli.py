@@ -44,7 +44,7 @@ from .model import (
     Scenario,
 )
 from .paths import PathError, path_for
-from .portfolio import PortfolioError, PortfolioResult, change_dates, epoch_preps
+from .portfolio import PortfolioError, PortfolioResult, change_dates, roster_label, roster_preps
 from .portfolio import load as load_portfolio_inputs
 from .portfolio import solve as solve_portfolio
 from .prepare import Prepared
@@ -195,11 +195,14 @@ def _validate_portfolio(path: str) -> tuple[str, list[str]]:
                 )
             path_for(prep.rules, prep.scenario, default_path(prep))
             evaluate(prep)  # resolves every probability
-            eps = epoch_preps(pf, resolve(c.scenario, path), f"candidate {c.id}")
-            for d, ep in zip(change_dates(pf), eps, strict=True):
-                evaluate(ep)  # each roster epoch, so a new seat without a prior fails here
+            eps = roster_preps(pf, resolve(c.scenario, path), f"candidate {c.id}")
+            for (h, e), ep in eps.items():
+                evaluate(ep)  # each roster pair, so a new seat without a prior fails here
+                where = roster_label(change_dates(pf), h, e)
                 prep.warnings += [
-                    f"roster from {d}: {w}" for w in ep.warnings if w not in prep.warnings
+                    f"{where}: {w}"
+                    for w in ep.warnings
+                    if w not in prep.warnings and f"{where}: {w}" not in prep.warnings
                 ]
         except ERRORS as e:
             msg = str(e) if not isinstance(e, KeyError) else f"unknown key {e}"
@@ -449,7 +452,7 @@ def cmd_portfolio(a: argparse.Namespace) -> int:
                 out.append(
                     f"  {s.id:16} House {s.house_start}..{s.house_end}  "
                     f"trial {s.trial_start}..{s.trial_end}  p0={s.p0:.3f} p={s.p:.3f}"
-                    + (f"  roster from {r.epochs[s.epoch - 1]}" if s.epoch else "")
+                    + (f"  {roster_label(r.epochs, s.house_epoch, s.epoch)}" if s.epoch else "")
                 )
         for d in r.dropped:
             out.append(f"dropped {d.id}: {d.reason} ({d.detail})")
