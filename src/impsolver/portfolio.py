@@ -510,7 +510,7 @@ def place(
     ``house`` a House phase already placed with ``place_house``; the policy simulation uses both.
     """
     c = ctx.cands[cid]
-    if senate_days is not None:
+    if senate_days is not None and senate_days != c.senate_days:
         c = c.model_copy(update={"senate_days": senate_days})
     if house is None:
         house = place_house(ctx, cid, st, not_before)
@@ -1587,7 +1587,7 @@ def solve(
         res.succession_order, res.succession_value, res.decision_tree = list(order), v, tree
     if joint and order:
         res.removals_dist = removals_dist(loaded, ctx, order)
-        if needs_policy(pf):
+        if needs_policy(pf, order):
             res.policy_note = policy_unsupported(ctx)
             if res.policy_note is None:
                 res.policy = simulate_policy(loaded, ctx, order)
