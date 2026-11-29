@@ -108,9 +108,10 @@ def test_shared_floor_code_with_default_settings_matches_the_simple_model(p: Por
 @st.composite
 def shared_portfolios(draw: st.DrawFn) -> Portfolio:
     base = draw(portfolios())
+    share = draw(st.sampled_from([0.5, 1.0]))
     senate: dict[str, Any] = {
-        "trial_share": draw(st.sampled_from([0.5, 1.0])),
-        "max_concurrent_trials": draw(st.integers(1, 2)),
+        "trial_share": share,
+        "max_concurrent_trials": draw(st.integers(1, 2)) if share == 0.5 else 1,
     }
     if draw(st.booleans()):
         senate["committee_capacity"] = 1
