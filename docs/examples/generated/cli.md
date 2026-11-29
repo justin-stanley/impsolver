@@ -202,7 +202,7 @@ options:
 ### `impsolver portfolio`
 
 ```text
-usage: impsolver portfolio [-h] [--format {text,json}] [--exhaustive] [--solver {beam,mip}]
+usage: impsolver portfolio [-h] [--format {text,json}] [--exhaustive] [--solver {beam,mip,cp}]
                            [--time-limit SECONDS] [--html OUT]
                            file
 
@@ -213,9 +213,12 @@ options:
   -h, --help            show this help message and exit
   --format {text,json}
   --exhaustive
-  --solver {beam,mip}   beam: the default search; mip: exact mixed-integer program, falling back
-                        to beam
-  --time-limit SECONDS  CPU-time limit for each MIP solve (default 60)
+  --solver {beam,mip,cp}
+                        beam: the default search; mip: exact mixed-integer program; cp: exact CP-
+                        SAT model (needs `pip install impsolver[cp]`), for long windows; mip and
+                        cp fall back to beam
+  --time-limit SECONDS  time limit for each exact solve: CPU time for mip, wall time for cp
+                        (default 60)
   --html OUT            also write a self-contained HTML planning page
 ```
 
