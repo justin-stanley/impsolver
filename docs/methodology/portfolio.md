@@ -14,6 +14,34 @@ removals: E = Σ wᵢ · Pᵢ over the cases that finish by their deadlines.
 - `senate_committee: true` sends evidence to a Senate committee first, then holds a short floor
   phase (`committee_floor_days`).
 
+## Senate floor settings
+
+A portfolio may describe how the Senate floor is shared. These settings are validated now, and
+`validate` and `portfolio` print a `note:` naming any that are set, because the scheduler does
+not use them yet: results are unchanged until the floor model lands.
+
+```yaml
+senate:
+  floor_capacity: 1.0        # share of a sitting day available; default 1.0
+  trial_share: 1.0           # share a trial takes; 0.5 = afternoon-only trials
+  max_concurrent_trials: 1   # more than one only if trials can share days
+  committee_capacity: 2      # Rule XI committees at once; unset = unlimited
+  congress_end: 2029-01-03   # no trial may run past this day
+  reserved:                  # competing business that takes floor share
+    - {start: 2027-09-08, end: 2027-09-30, share: 0.5, label: appropriations}
+candidates:
+  - id: CASE-A
+    senate_days: 12
+    senate_days_range: {low: 8, mode: 12, high: 30}  # must contain senate_days
+    transmittal_days: 0      # days the House holds the articles after its vote
+    pretrial_days: 3         # summons, answer and organizing resolution
+```
+
+`trial_share` may not exceed `floor_capacity`, nor may `max_concurrent_trials` trials of
+`trial_share` together. A reserved window may take the whole floor (trials pause there) but must
+overlap the planning window. `senate_days_range` is for floor trials, so a `senate_committee`
+case may not give one. The defaults describe today's model: one full-day trial at a time.
+
 ## Which article counts
 
 A case backed by a scenario is removed if any of its articles convicts. When the candidate leaves

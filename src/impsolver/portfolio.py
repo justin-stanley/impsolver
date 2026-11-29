@@ -66,6 +66,31 @@ def _fatigued(p0: float, delta: float, m: int) -> float:
     return sigmoid(logit(p0) - delta * m)
 
 
+def pending_senate_settings(pf: Portfolio) -> list[str]:
+    """Senate floor settings in ``pf`` that the scheduler accepts but does not use yet."""
+    out: list[str] = []
+    if not pf.senate.is_default():
+        out.append("senate")
+    for c in pf.candidates:
+        if c.senate_days_range is not None:
+            out.append(f"candidate {c.id}: senate_days_range")
+        if c.transmittal_days:
+            out.append(f"candidate {c.id}: transmittal_days")
+        if c.pretrial_days:
+            out.append(f"candidate {c.id}: pretrial_days")
+    return out
+
+
+def pending_senate_warning(pf: Portfolio) -> str | None:
+    found = pending_senate_settings(pf)
+    if not found:
+        return None
+    return (
+        "these Senate settings are validated but not scheduled yet, so results ignore them: "
+        + ", ".join(found)
+    )
+
+
 # --------------------------------------------------------------------- calendars
 
 
