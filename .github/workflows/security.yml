@@ -35,9 +35,11 @@ jobs:
           scan-type: fs
           scan-ref: .
           scanners: vuln,secret,misconfig
+          skip-dirs: .cache  # the action keeps Trivy's own cache in the workspace
           format: sarif
           output: trivy.sarif
           exit-code: "0"
+          version: v0.76.2  # the action's default (v0.70.0) is older than some current checks need
       - name: Upload Trivy results
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
@@ -50,6 +52,7 @@ jobs:
           scan-type: fs
           scan-ref: .
           scanners: vuln,secret,misconfig
+          skip-dirs: .cache
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           format: table
