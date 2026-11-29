@@ -37,7 +37,8 @@ candidates:
 ```
 
 `trial_share` may not exceed `floor_capacity`, nor may `max_concurrent_trials` trials of
-`trial_share` together. A reserved window may take the whole floor (trials pause there) but must
+`trial_share` together. Shares are scheduled in thousandths of a day, so both must be at least
+0.001. A reserved window may take the whole floor (trials pause there) but must
 overlap the planning window. `senate_days_range` is for floor trials, so a `senate_committee`
 case may not give one.
 
@@ -45,16 +46,21 @@ How they are scheduled:
 
 - **Procedure.** The Senate can take a case up `transmittal_days` calendar days after the House
   vote, plus `pretrial_days` Senate working days. This applies with or without a shared floor.
+  Pretrial days scale with the duration sensitivity like trial days; transmittal is the House's
+  choice of date and does not.
 - **End of the Congress.** No trial may sit on or after `congress_end`, even with
   `trial_carryover`.
-- **Shared floor.** The floor is shared when `trial_share` is below `floor_capacity`,
+- **Shared floor.** The floor is shared when `trial_share` is below 1.0 (including a reduced
+  `floor_capacity`),
   `max_concurrent_trials` is above 1, any `reserved` window is set, or `committee_capacity` is
   set. Then `senate_days` counts full-day equivalents: a trial sits on each trial day where
   reserved business, the trials already sitting and its own `trial_share` fit within
   `floor_capacity` and fewer than `max_concurrent_trials` are sitting, and skips the other days.
   It needs `ceil(senate_days / trial_share)` sitting days, so a half-day trial takes twice as many
   days but leaves the other half for legislation or a second trial. A reserved window with share
-  1.0 pauses every trial until it ends.
+  1.0 pauses every trial until it ends. The report counts a shared trial's `trial_days` as the
+  days it sat, its floor use in full-day equivalents, and a wait for reserved business as
+  `floor_reserved`.
 - Trials still start in plan order (a later case's trial never starts before an earlier one's),
   so the attempt number that fatigue counts is unchanged. They may overlap where there is room.
 - **Committees.** With `committee_capacity`, a Rule XI committee needs that many free committee

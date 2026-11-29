@@ -9,8 +9,10 @@ from typing import Any
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from impsolver.contract import annotate, drop_numbers
 from impsolver.model import Portfolio
 from impsolver.portfolio import (
+    Dropped,
     Floor,
     floor_mode,
     initial_state,
@@ -204,3 +206,68 @@ def test_congress_end_stops_a_late_trial() -> None:
 def test_mip_does_not_model_senate_settings() -> None:
     out = solve_mip(ctx_of(pf([c("a", pretrial_days=2)])))
     assert out.status == "unsupported" and "pretrial" in out.note
+
+
+def test_a_reduced_floor_slows_a_trial_even_at_the_full_reduced_share() -> None:
+    p = pf([c("a", s=10)], senate={"floor_capacity": 0.5, "trial_share": 0.5})
+    assert floor_mode(p)
+    got = slots(p, ("a",))["a"]
+    assert (got.trial_start, got.trial_end, got.sat_days) == (D(2027, 1, 11), D(2027, 2, 5), 20)
+
+
+def test_huge_pretrial_or_transmittal_does_not_fit_instead_of_crashing() -> None:
+    for kw in ({"pretrial_days": 900_000}, {"transmittal_days": 4_000_000}):
+        p = pf([c("a", **kw)])
+        assert place(ctx_of(p), "a", initial_state(ctx_of(p)), 0) is None
+
+
+def test_pretrial_scales_with_duration_sensitivity_and_transmittal_does_not() -> None:
+    p = pf([c("a", transmittal_days=7, pretrial_days=3)])
+    ctx = dataclasses.replace(ctx_of(p), scale=2.0)
+    got = place(ctx, "a", initial_state(ctx), 0)
+    assert got is not None
+    # Ten House days end Jan 15; articles sent Jan 23, still 7 days later; six pretrial
+    # days Jan 25 to Feb 1; trial from Feb 2.
+    assert got[0].house_end == D(2027, 1, 15) and got[0].ready == D(2027, 2, 2)
+
+
+def test_shared_floor_budget_counts_sitting_days_and_reserved_waits() -> None:
+    p = pf(
+        [c("a", s=10)],
+        senate={
+            "trial_share": 0.5,
+            "reserved": [{"start": "2027-01-11", "end": "2027-01-15", "share": 1.0}],
+        },
+    )
+    ctx = ctx_of(p)
+    plan = schedule_order(ctx, ("a",))
+    budget = annotate(ctx, plan.slots)
+    got = plan.slots[0]
+    assert got.trial_start == D(2027, 1, 18) and got.trial_start_reason == "floor_reserved"
+    assert got.trial_days == got.sat_days == 20
+    floor = {r.resource: r for r in budget}["senate_floor"]
+    assert floor.used == 10
+
+
+def test_slack_and_no_fit_use_the_end_of_the_congress() -> None:
+    p = pf(
+        [c("a", s=10)],
+        start="2028-12-04",
+        deadline="2029-06-01",
+        trial_carryover=True,
+        senate={"congress_end": "2028-12-31"},
+    )
+    ctx = ctx_of(p)
+    plan = schedule_order(ctx, ("a",))
+    annotate(ctx, plan.slots)
+    s = plan.slots[0]
+    assert s.slack_days is not None and s.slack_days < 30  # counted to Dec 31, not June
+    late = p.model_copy(
+        update={"senate": p.senate.model_copy(update={"congress_end": D(2028, 12, 15)})}
+    )
+    lctx = ctx_of(late)
+    assert place(lctx, "a", initial_state(lctx), 0) is None
+    d = Dropped(id="a", reason="NO_FIT", detail="")
+    drop_numbers(lctx, (), [d], exhaustive=True)
+    assert d.numbers["deadline"] == "2028-12-14"  # the Congress ends at noon
+    assert str(d.numbers["earliest_end"]) > "2028-12-15"  # found with the Congress end lifted

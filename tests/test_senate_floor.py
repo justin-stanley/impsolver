@@ -99,6 +99,7 @@ def test_full_settings_parse() -> None:
         ({}, {"senate_days_range": {"low": 5, "mode": 4, "high": 9}}, "low <= mode <= high"),
         ({}, {"senate_days_range": {"low": 11, "mode": 12, "high": 20}}, "within"),
         ({}, {"pretrial_days": -1}, "greater than or equal to 0"),
+        ({"trial_share": 0.0004, "floor_capacity": 0.5}, {}, "greater than or equal to 0.001"),
     ],
 )
 def test_bad_settings_are_rejected(senate: dict[str, Any], cand: dict[str, Any], msg: str) -> None:
