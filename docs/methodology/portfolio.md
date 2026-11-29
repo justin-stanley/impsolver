@@ -37,8 +37,10 @@ candidates:
     pretrial_days: 3         # summons, answer and organizing resolution
 ```
 
-`trial_share` may not exceed `floor_capacity`, and no reserved window may leave less than one
-trial's share. The defaults describe today's model: one full-day trial at a time.
+`trial_share` may not exceed `floor_capacity`, nor may `max_concurrent_trials` trials of
+`trial_share` together. A reserved window may take the whole floor (trials pause there) but must
+overlap the planning window. `senate_days_range` is for floor trials, so a `senate_committee`
+case may not give one. The defaults describe today's model: one full-day trial at a time.
 
 ## Which article counts
 
