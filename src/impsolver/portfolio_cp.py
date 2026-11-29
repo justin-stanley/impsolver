@@ -164,10 +164,21 @@ def solve_cp(
     if time_limit is not None:
         solver.parameters.max_time_in_seconds = float(time_limit)
     solver.parameters.num_workers = workers
+    solver.parameters.random_seed = ctx.pf.seed
     t0 = time.monotonic()
     status = solver.Solve(m)
     secs = time.monotonic() - t0
-    if status != cp_model.OPTIMAL:
+    if status in (cp_model.INFEASIBLE, cp_model.MODEL_INVALID):
+        # Every search plan is a solution, so neither should happen: report it as a bug.
+        return MipOutcome(
+            "model_error",
+            start,
+            seconds=secs,
+            warm=warm,
+            size=size,
+            note=f"CP-SAT found the program {solver.StatusName(status).lower()}",
+        )
+    if status != cp_model.OPTIMAL:  # FEASIBLE or UNKNOWN: stopped at the time limit
         return MipOutcome("time_limit", start, seconds=secs, warm=warm, size=size)
     base = ctx.pf.start.toordinal() - 1
     sched: dict[str, tuple[dt.date, dt.date, dt.date, dt.date]] = {}
@@ -188,7 +199,9 @@ def solve_cp(
         ctx.cands[c].weight * _fatigued(ctx.p0[c], ctx.delta, i) for i, c in enumerate(trials)
     )
     plan = schedule_order(ctx, trials)
-    if start is not None and start.value > plan.value + TOL:
+    # Ties (within the integer rounding of the objective) go to the beam's plan: parallel
+    # workers can return any of several equally good orders, and the beam's is reproducible.
+    if start is not None and start.value >= plan.value - TOL:
         plan = start
     if (start is not None and not warm) or plan.value > bound + TOL:
         result = "model_error"

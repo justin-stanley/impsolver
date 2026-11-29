@@ -66,7 +66,8 @@ How they are scheduled:
 - **Committees.** With `committee_capacity`, a Rule XI committee needs that many free committee
   slots for its whole run of `senate_days` Senate working days and waits for one otherwise.
 - The search's pruning compares the floor and committee use day by day, so the exact search stays
-  exact. `--solver mip` does not model these settings and falls back to the beam with a note.
+  exact. `--solver mip` and `--solver cp` do not model these settings and fall back to the beam
+  with a note.
 - `senate_days_range` does not change the plan's calendar, which uses `senate_days`; the policy
   simulation below draws from it.
 
@@ -173,7 +174,7 @@ How it runs:
 - The plan, the six sensitivity rows and the three what-if settings are solved separately, so a
   run can take up to ten times the limit.
 - Only the single proved-best plan is reported, not the top `top` plans.
-- `--exhaustive` cannot be combined with `--solver mip`.
+- `--exhaustive` cannot be combined with `--solver mip` (or `--solver cp`).
 
 impsolver keeps the beam search's answer, prints a `note:` on stderr and lists the note in
 `solver_notes` in the JSON when:
@@ -207,7 +208,11 @@ candidate and day, which is what keeps the MIP from proving long windows.
 Everything said above about the MIP holds for it: its optimum bounds every plan the search can
 build, the reported plan is always one the search could build, it is proved best only when it
 reaches that bound, and it falls back to the beam with the same notes. `--time-limit` is wall
-time here (CP-SAT runs 8 workers in parallel). In testing, the 16-candidate random portfolio
+time here (CP-SAT runs 8 workers in parallel, so which of several equally good orders it finds
+can vary between runs; a tie with the beam's plan keeps the beam's, so the reported order is
+reproducible whenever the beam already found a best plan). Without OR-Tools installed,
+`--solver cp` stops at once with the install command, before any search. If CP-SAT reports the
+program infeasible or invalid, impsolver keeps the beam's answer and asks for a bug report. In testing, the 16-candidate random portfolio
 over a whole two-year window was proved in about 30 seconds on 8 cores, and the proved plan beat
 the beam's (8.202 against 8.110 expected removals). It does not yet model a shared Senate floor,
 pretrial or transmittal days, or `congress_end`, and says so when they are set.

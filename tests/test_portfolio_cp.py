@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The exact CP-SAT portfolio solver (``portfolio --solver cp``). Placeholder candidates only."""
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -43,8 +44,13 @@ def test_cp_is_exact_without_releases_or_after(seed: int) -> None:
     out = solve_cp(ctx, 60, start=exact)
     assert out.status == "optimal"
     agrees_with(ctx, exact, out)
+    assert out.plan is exact  # a tie keeps the beam's plan, so runs are reproducible
 
 
+@pytest.mark.skipif(
+    bool(os.environ.get("CI")) and not os.environ.get("IMPSOLVER_SLOW_TESTS"),
+    reason="about 30 s on 8 cores; CI runs it in one job only (IMPSOLVER_SLOW_TESTS)",
+)
 def test_sixteen_candidates_over_two_years() -> None:
     """The window the MIP cannot prove within its limit: a whole two-year Congress.
 
@@ -84,3 +90,34 @@ def test_cli_cp(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["portfolio", str(f), "--solver", "cp", "--time-limit", "30"]) == 0
     assert "Solver: proved optimal by CP-SAT" in capsys.readouterr().out
     assert main(["portfolio", str(f), "--solver", "cp", "--exhaustive"]) != 0
+
+
+def test_missing_ortools_fails_before_the_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    import impsolver.portfolio as portfolio
+    import impsolver.portfolio_cp as portfolio_cp
+    from impsolver.portfolio import PortfolioError
+
+    def missing() -> None:
+        raise PortfolioError("--solver cp needs OR-Tools")
+
+    def no_search(*_: Any, **__: Any) -> None:
+        raise AssertionError("the search ran")
+
+    monkeypatch.setattr(portfolio_cp, "_cp", missing)
+    monkeypatch.setattr(portfolio, "search", no_search)
+    p = pf([c("a", 0.5)])
+    with pytest.raises(PortfolioError, match="OR-Tools"):
+        solve(Loaded(p, {}, {"a": 0.5}), joint=False, sensitivities=False, solver="cp")
+
+
+def test_an_infeasible_program_is_reported_as_a_bug(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ortools.sat.python import cp_model
+
+    monkeypatch.setattr(cp_model.CpSolver, "solve", lambda self, m, *a: cp_model.INFEASIBLE)
+    monkeypatch.setattr(cp_model.CpSolver, "Solve", lambda self, m, *a: cp_model.INFEASIBLE)
+    monkeypatch.setattr(cp_model.CpSolver, "StatusName", lambda self, s=None: "INFEASIBLE")
+    p = pf([c("a", 0.5), c("b", 0.4)])
+    r = solve(Loaded(p, {}, {"a": 0.5, "b": 0.4}), joint=False, sensitivities=False, solver="cp")
+    assert r.solver == "beam"
+    assert "found the program infeasible" in r.solver_notes[0]
+    assert "report this as a bug" in r.solver_notes[0]

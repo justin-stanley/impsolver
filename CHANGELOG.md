@@ -24,7 +24,9 @@ All notable changes are listed here. The format follows
 - `impsolver portfolio --solver cp`: the exact portfolio program solved with OR-Tools CP-SAT
   (`pip install impsolver[cp]`), using interval variables so long windows can be proved (16
   random candidates over two years in about 30 s on 8 cores, where the MIP times out). It falls
-  back to the beam with a note exactly as `--solver mip` does; the default solver is unchanged.
+  back to the beam with a note exactly as `--solver mip` does (ties keep the beam's plan, so
+  the order is reproducible), and without OR-Tools it stops at once with the install command;
+  the default solver is unchanged.
 - A security-scan workflow: Trivy scans the repository (locked dependencies, secrets,
   misconfiguration) and Grype scans an SBOM of the installed wheel, on pull requests, on `main`
   and weekly. Findings go to the Security tab; a high or critical vulnerability with a fix fails

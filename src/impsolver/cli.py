@@ -46,6 +46,7 @@ from .model import (
 from .paths import PathError, path_for
 from .policy import off_note as policy_off_note
 from .portfolio import (
+    SOLVER_NAMES,
     PortfolioError,
     PortfolioResult,
     change_dates,
@@ -457,8 +458,8 @@ def cmd_portfolio(a: argparse.Namespace) -> int:
     def text() -> str:
         out: list[str] = []
         if a.solver != "beam":
-            who = {"mip": "the MIP", "cp": "CP-SAT"}[a.solver]
-            tag = {"mip": "MIP", "cp": "CP-SAT"}[a.solver]
+            tag = SOLVER_NAMES[a.solver]
+            who = f"the {tag}" if a.solver == "mip" else tag
             how = (
                 f"proved optimal by {who}"
                 if r.solver == a.solver
