@@ -116,6 +116,7 @@ class GateDetail(BaseModel):
     sources: list[str]
     cls: str
     rank_pivot: str | None = None
+    presiding_officer: str | None = None  # from the stage's rule and the target's office
 
 
 class ChamberRoster(BaseModel):
@@ -423,6 +424,11 @@ def gate_detail(prep: Prepared, st: Stage, article: str) -> GateDetail:
         sources=sources,
         cls="".join(CLASS_CODE[k] for k in classes),
         rank_pivot=pivot,
+        presiding_officer=(
+            st.presiding_officer.officer(prep.scenario.target.office)
+            if st.presiding_officer
+            else None
+        ),
     )
 
 

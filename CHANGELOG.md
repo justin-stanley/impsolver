@@ -7,6 +7,9 @@ All notable changes are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- The planning page's Votes tab names who presides at the Senate trial (S2): the Chief Justice
+  for a presidential target, otherwise the Vice President or the president pro tempore. The
+  report contract's `GateDetail` gains `presiding_officer` (#3).
 - `flips --constraint` takes per-chamber caps, `house:R<=5` and `senate:R<=5`. A plain `R<=5`
   still caps both chambers together, and both forms can be combined (#5).
 
