@@ -6,6 +6,12 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+A richer Senate: shared floor time, pretrial procedure and the end of the Congress in the
+schedule, a policy simulation with uncertain trial lengths and momentum, and an exact CP-SAT
+solver that proves two-year windows.
+
 ### Added
 - Portfolio Senate floor settings: a `senate` block (`floor_capacity`, `trial_share`,
   `max_concurrent_trials`, `committee_capacity`, `congress_end`, `reserved` floor time) and
