@@ -448,6 +448,9 @@ class Calendar(Strict):
     trial_saturdays: bool = True
 
 
+EPS = 1e-9  # tolerance for shares written as sums, such as 0.1 + 0.2 against 0.3
+
+
 class ReservedFloor(Strict):
     """Competing Senate business taking ``share`` of each sitting day, ``start`` to ``end``."""
 
@@ -475,8 +478,15 @@ class SenateFloor(Strict):
 
     @model_validator(mode="after")
     def _check(self) -> SenateFloor:
-        if self.trial_share > self.floor_capacity:
+        if self.trial_share > self.floor_capacity + EPS:
             raise ValueError("senate.trial_share is larger than senate.floor_capacity")
+        if self.max_concurrent_trials * self.trial_share > self.floor_capacity + EPS:
+            raise ValueError(
+                f"senate.max_concurrent_trials {self.max_concurrent_trials} trials of "
+                f"trial_share {self.trial_share} do not fit in floor_capacity "
+                f"{self.floor_capacity}"
+            )
+        # Reserved windows may take the whole floor, alone or overlapping: trials pause there.
         return self
 
     def is_default(self) -> bool:
@@ -527,6 +537,11 @@ class PortfolioCandidate(Strict):
         if (self.scenario is None) == (self.p is None):
             raise ValueError(f"candidate {self.id}: give exactly one of scenario or p")
         r = self.senate_days_range
+        if r is not None and self.senate_committee:
+            raise ValueError(
+                f"candidate {self.id}: senate_days_range is for floor trials; with "
+                "senate_committee, senate_days is the committee's length"
+            )
         if r is not None and not r.low <= self.senate_days <= r.high:
             raise ValueError(f"candidate {self.id}: senate_days must lie within senate_days_range")
         return self
@@ -588,4 +603,14 @@ class Portfolio(Strict):
         end = self.senate.congress_end
         if end is not None and end < self.start:
             raise ValueError("senate.congress_end is before start")
+        # A window outside the planning window touches no trial; most likely a typo in a year.
+        last = None if self.trial_carryover else self.deadline
+        if end is not None:
+            last = end if last is None else min(last, end)
+        for r in self.senate.reserved:
+            if r.end < self.start or (last is not None and r.start > last):
+                raise ValueError(
+                    f"reserved floor time {r.label or r.start} ({r.start} to {r.end}) lies "
+                    f"outside the planning window ({self.start} to {last or 'open'})"
+                )
         return self
