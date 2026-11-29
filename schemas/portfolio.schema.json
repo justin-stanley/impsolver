@@ -763,6 +763,20 @@
       "title": "Policy Draws",
       "type": "integer"
     },
+    "on_time_target": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "On Time Target"
+    },
     "roster_changes": {
       "default": [],
       "items": {

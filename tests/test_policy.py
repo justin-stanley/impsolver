@@ -204,3 +204,70 @@ def test_notes_when_the_policy_is_off(capsys: pytest.CaptureFixture[str], tmp_pa
     for args in (["validate", "--portfolio", str(f)], ["portfolio", str(f)]):
         assert main(args) == 0
         assert "note: policy_draws is 0" in capsys.readouterr().err
+
+
+def _solve(p: Portfolio, **kw: Any):  # type: ignore[no-untyped-def]
+    return solve(Loaded(p, {}, {x.id: x.p or 0.0 for x in p.candidates}), **kw)
+
+
+def test_the_top_plans_are_ranked_as_policies() -> None:
+    # On the fixed calendar the two orders tie; momentum decides which goes first.
+    cands = [c("hi", 0.9), c("lo", 0.1)]
+    up = _solve(pf(cands, top=2, momentum={"conviction": 1.0}), sensitivities=False)
+    down = _solve(pf(cands, top=2, momentum={"conviction": -1.0}), sensitivities=False)
+    assert up.plans[0].order == ["hi", "lo"] and down.plans[0].order == ["lo", "hi"]
+    for r in (up, down):
+        assert r.policy is not None and r.policy.order == r.plans[0].order
+        assert len(r.policy_plans) == 3  # the top two and the swap
+        best = max(x.policy_value for x in r.policy_plans)
+        assert r.policy.expected_removals == best
+
+
+def test_on_time_target_drops_plans_that_risk_a_late_trial() -> None:
+    # Momentum favours trying the strong case a first, but its trial can run long and push b
+    # past b's deadline.
+    cands = [
+        c("a", 0.8, s=10, senate_days_range={"low": 5, "mode": 10, "high": 80}),
+        c("b", 0.3, s=10, deadline="2027-04-02"),
+    ]
+    kw: dict[str, Any] = {"top": 3, "house_concurrency": 2, "momentum": {"conviction": 2.0}}
+    free = _solve(pf(cands, **kw), sensitivities=False)
+    assert free.plans[0].order == ["a", "b"]
+    strict = _solve(pf(cands, on_time_target=0.95, **kw), sensitivities=False)
+    rows = {tuple(x.order): x for x in strict.policy_plans}
+    assert not rows[("a", "b")].meets_target and rows[("b", "a")].meets_target
+    assert rows[("a", "b")].policy_value > rows[("b", "a")].policy_value
+    assert strict.plans[0].order == ["b", "a"]
+    assert strict.policy is not None and strict.policy.order == ["b", "a"]
+    # One case whose long tail misses its own deadline: no plan can meet the target.
+    tight = [
+        c(
+            "a",
+            0.8,
+            s=10,
+            deadline="2027-03-01",
+            **{"senate_days_range": cands[0]["senate_days_range"]},
+        )
+    ]
+    r = _solve(pf(tight, on_time_target=0.999), sensitivities=False)
+    assert r.policy is not None and r.plans[0].order == ["a"]
+    assert "no plan meets on_time_target" in r.policy.notes[0]
+
+
+def test_on_time_target_alone_runs_the_policy() -> None:
+    p = pf([c("a")], on_time_target=0.9)
+    assert needs_policy(p, ["a"])
+    r = _solve(p, sensitivities=False)
+    assert r.policy is not None and r.policy.cases[0].p_on_time == 1.0
+
+
+def test_what_if_switches_between_half_and_full_day_trials() -> None:
+    p = pf([c("a", s=10), c("b", s=10)], house_concurrency=2, policy_draws=0)
+    r = _solve(p, sensitivities=True)
+    row = next(x for x in r.what_if if x.label.startswith("half-day trials"))
+    assert row.senate is not None and row.senate.trial_share == 0.5
+    shared = pf(
+        [c("a", s=10)], senate={"trial_share": 0.5, "max_concurrent_trials": 2}, policy_draws=0
+    )
+    r = _solve(shared, sensitivities=True)
+    assert any(x.label.startswith("full-day trials") for x in r.what_if)

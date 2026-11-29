@@ -34,9 +34,10 @@ from .model import (
     Portfolio,
     PortfolioCandidate,
     RosterChange,
+    SenateFloor,
 )
 from .paths import path_for
-from .policy import PolicyResult, needs_policy, simulate_policy
+from .policy import PolicyPlan, PolicyResult, choose_by_policy, needs_policy
 from .policy import unsupported as policy_unsupported
 from .prepare import Prepared, load_parts, prepare, prepare_objects
 from .results import DeterministicArticle, SimArticle
@@ -1158,6 +1159,7 @@ class SensRow(BaseModel):
     # neighbours in the recommended order, where ``base_rescheduled`` is the swapped order's value).
     kind: str = "sensitivity"
     house_lanes: int | None = None  # set when the row changes the number of House lanes
+    senate: SenateFloor | None = None  # set when the row changes the Senate floor settings
     order: list[str] = []  # the order that ``slots`` schedules, when it is not the recommended
 
 
@@ -1208,6 +1210,9 @@ class PortfolioResult(BaseModel):
     # length ranges, House chances or momentum; ``policy_note`` says why it was skipped.
     policy: PolicyResult | None = None
     policy_note: str | None = None
+    # With the policy simulation and more than one top plan: each top plan scored as a policy.
+    # The recommended plan is the best of these that meets ``on_time_target``.
+    policy_plans: list[PolicyPlan] = []
 
 
 # ------------------------------------------------------------------- top level
@@ -1575,7 +1580,6 @@ def solve(
             why = why.replace("the MIP", who)
             how = SolverChoice("beam", time_limit, [f"{who} not used: {why}; used the beam search"])
     order, _, plans, used = _best_value(ctx, exhaustive, how)
-    dropped += _left_out(ctx, order)
     tops: list[PlanOut] = []
     seen: set[tuple[str, ...]] = set()
     for p in plans:
@@ -1591,6 +1595,52 @@ def solve(
         )
         if len(tops) >= pf.top:
             break
+    policy: PolicyResult | None = None
+    policy_note: str | None = None
+    policy_plans: list[PolicyPlan] = []
+    orders = [tuple(t.order) for t in tops]
+    if order and order not in orders:  # the succession order, or none reported
+        orders.insert(0, order)
+    if joint and order and needs_policy(pf, {c for o in orders for c in o}):
+        policy_note = policy_unsupported(ctx)
+        if policy_note is None:
+            # The search keeps only the best ordering of each set of cases, so also try each
+            # swap of two neighbours in the recommended order (momentum and uncertain lengths
+            # can favour another ordering). A swap is kept as the cases it actually schedules.
+            for i in range(len(order) - 1):
+                sw = list(order)
+                sw[i], sw[i + 1] = sw[i + 1], sw[i]
+                got = schedule_order(ctx, tuple(sw)).order
+                if got and got not in orders:
+                    orders.append(got)
+            values = [_order_value(ctx, o) for o in orders]
+            pick, rows, results, why = choose_by_policy(loaded, ctx, orders, values)
+            policy = results[pick]
+            if len(orders) > 1:
+                policy_plans = rows
+                if orders[pick] != order:
+                    policy.notes.insert(
+                        0,
+                        f"recommended by simulation: of {len(orders)} plans scored as policies "
+                        f"(the top plans and each neighbour swap of the best), "
+                        f"{' > '.join(orders[pick])} has the best expected removals",
+                    )
+                    order = orders[pick]
+                    if all(tuple(t.order) != order for t in tops):
+                        plan = schedule_order(ctx, order)
+                        tops.insert(
+                            0,
+                            PlanOut(
+                                order=list(order),
+                                expected_removals=plan.value,
+                                slots=[x.model_copy() for x in plan.slots],
+                            ),
+                        )
+                        tops = tops[: pf.top]
+                    tops.sort(key=lambda t: tuple(t.order) != order)  # chosen plan first
+            if why:
+                policy.notes.insert(0, why)
+    dropped += _left_out(ctx, order)
     sens = sensitivity(pf, p0, order, exhaustive, p0e, how)
     res = PortfolioResult(
         plans=tops,
@@ -1611,10 +1661,7 @@ def solve(
         res.succession_order, res.succession_value, res.decision_tree = list(order), v, tree
     if joint and order:
         res.removals_dist = removals_dist(loaded, ctx, order)
-        if needs_policy(pf, order):
-            res.policy_note = policy_unsupported(ctx)
-            if res.policy_note is None:
-                res.policy = simulate_policy(loaded, ctx, order)
+    res.policy, res.policy_note, res.policy_plans = policy, policy_note, policy_plans
     if sensitivities:
         res.tornado = tornadoes(loaded, ctx, order)
         res.what_if = what_if_rows(pf, p0, order, exhaustive, p0e, how)
@@ -1660,6 +1707,29 @@ def sensitivity(
     return rows
 
 
+def _floor_share_variant(pf: Portfolio) -> tuple[str, Portfolio] | None:
+    """Half-day trials (two side by side) when trials take full days, and the reverse.
+
+    None when the Senate floor is already reduced below a full day, where neither is a simple
+    switch, or when the variant does not validate.
+    """
+    f = pf.senate
+    if f.floor_capacity < 1.0 - EPS:
+        return None
+    if f.trial_share >= 1.0 - EPS:
+        label = "half-day trials, two at a time"
+        upd = {"trial_share": 0.5, "max_concurrent_trials": max(2, f.max_concurrent_trials)}
+    else:
+        label = "full-day trials, one at a time"
+        upd = {"trial_share": 1.0, "max_concurrent_trials": 1}
+    try:
+        senate = SenateFloor.model_validate(f.model_dump() | upd)
+        alt = Portfolio.model_validate(pf.model_dump() | {"senate": senate.model_dump()})
+    except ValueError:
+        return None
+    return label, alt
+
+
 def what_if_rows(
     pf: Portfolio,
     p0: dict[str, float],
@@ -1675,6 +1745,7 @@ def what_if_rows(
     k = pf.house_concurrency
     sat = pf.calendar.trial_saturdays
     variants: list[tuple[str, Portfolio, int | None]] = []
+    floor_alt = _floor_share_variant(pf)
     for lanes in (k - 1, k + 1):
         if lanes >= 1:
             alt = pf.model_copy(update={"house_concurrency": lanes})
@@ -1683,10 +1754,15 @@ def what_if_rows(
     variants.append(
         (f"trial Saturdays {'off' if sat else 'on'}", pf.model_copy(update={"calendar": cal}), None)
     )
+    if floor_alt is not None:
+        variants.append((floor_alt[0], floor_alt[1], None))
     rows: list[SensRow] = []
     for label, alt, n_lanes in variants:
         ctx, _ = make_ctx(alt, p0, p0e=p0e)
-        _, best, _, _ = _best_value(ctx, exhaustive, how, label)
+        # The exact solvers do not model a shared floor, so that row always uses the beam
+        # rather than adding a fallback note.
+        row_how = None if alt.senate != pf.senate else how
+        _, best, _, _ = _best_value(ctx, exhaustive, row_how, label)
         base_v = _order_value(ctx, base)
         regret = max(0.0, best - base_v)
         slots = [s.model_copy() for s in schedule_order(ctx, base).slots]
@@ -1701,6 +1777,7 @@ def what_if_rows(
                 slots=slots,
                 kind="setting",
                 house_lanes=n_lanes,
+                senate=alt.senate if alt.senate != pf.senate else None,
             )
         )
     # Each swap of two neighbours in the recommended order, under the supplied settings.

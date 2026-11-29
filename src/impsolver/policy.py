@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Iterable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -54,6 +54,8 @@ class CasePolicy(BaseModel):
     trial_end_p10: dt.date | None = None
     trial_end_p50: dt.date | None = None
     trial_end_p90: dt.date | None = None
+    # P(the trial is held | the House impeaches): it fits its deadline and the Congress.
+    p_on_time: float | None = None
 
 
 class PolicyResult(BaseModel):
@@ -65,14 +67,36 @@ class PolicyResult(BaseModel):
     cases: list[CasePolicy]
     notes: list[str] = []
 
+    def min_on_time(self) -> float | None:
+        vals = [c.p_on_time for c in self.cases if c.p_on_time is not None]
+        return min(vals) if vals else None
+
+    def meets(self, target: float | None) -> bool:
+        low = self.min_on_time()
+        return target is None or low is None or low >= target - 1e-12
+
+
+class PolicyPlan(BaseModel):
+    """One of the search's top plans, scored as a policy."""
+
+    order: list[str]
+    plan_value: float  # expected removals on the fixed calendar
+    policy_value: float  # expected removals as a policy
+    min_on_time: float | None  # the smallest p_on_time over its cases
+    meets_target: bool  # every case meets ``on_time_target`` (True without one)
+
 
 def policy_inputs(pf: Portfolio, ids: Iterable[str] | None = None) -> bool:
     """Whether ``pf`` (or the candidates ``ids`` of it) uses what only the policy models."""
     keep = None if ids is None else set(ids)
-    return not pf.momentum.is_default() or any(
-        c.senate_days_range is not None or c.p_house is not None
-        for c in pf.candidates
-        if keep is None or c.id in keep
+    return (
+        not pf.momentum.is_default()
+        or pf.on_time_target is not None
+        or any(
+            c.senate_days_range is not None or c.p_house is not None
+            for c in pf.candidates
+            if keep is None or c.id in keep
+        )
     )
 
 
@@ -85,7 +109,8 @@ def off_note(pf: Portfolio) -> str | None:
     """A note when ``pf`` sets what only the policy uses but turns the policy off."""
     if pf.policy_draws == 0 and policy_inputs(pf):
         return (
-            "policy_draws is 0, so senate_days_range, p_house and momentum have no effect; "
+            "policy_draws is 0, so senate_days_range, p_house, momentum and on_time_target "
+            "have no effect; "
             "the plan uses senate_days"
         )
     return None
@@ -107,9 +132,6 @@ def _shifted(q: float, s: float) -> float:
     return sigmoid(logit(q) + s)
 
 
-Base = tuple[npt.NDArray[np.bool_], float, float, npt.NDArray[np.float64]]
-
-
 def _conditional(ph: float, q: float, s: float) -> float:
     """P(removal | impeached) after a logit shift ``s`` of the overall chance ``ph * q``.
 
@@ -121,34 +143,57 @@ def _conditional(ph: float, q: float, s: float) -> float:
     return min(1.0, _shifted(ph * q, s) / ph)
 
 
-def _base_draws(
-    loaded: Loaded, ctx: Ctx, order: tuple[str, ...], draws: int, rng: np.random.Generator
-) -> dict[str, Base]:
-    """Per case: House passes per draw, P(impeached), q = P(removal | impeached), and ``u``.
+@dataclass(frozen=True)
+class CaseDraws:
+    """One case's draws: House passes, P(impeached), q = P(removal | impeached), ``u``, lengths."""
 
-    A scenario case's run is shifted to the plan's P0 the way ``removals_dist`` does, so the
-    policy starts from the same chance of removal as the plan.
+    house: npt.NDArray[np.bool_]
+    ph: float
+    q: float
+    u: npt.NDArray[np.float64]
+    length: npt.NDArray[np.int64]
+
+
+def policy_draws(loaded: Loaded, ctx: Ctx, ids: Iterable[str]) -> dict[str, CaseDraws]:
+    """Draws for the cases ``ids``, the same whichever order later walks them.
+
+    Each case has its own random stream (by its place in the portfolio file) and the scenario
+    cases share one party-swing stream, so orders compared on these draws differ only by the
+    order (common random numbers). A scenario case's run is shifted to the plan's P0 the way
+    ``removals_dist`` does, so the policy starts from the same chance of removal as the plan.
     """
     from .portfolio import _match_shift
 
     pf = loaded.pf
+    draws = pf.policy_draws
+    want = set(ids)
+    index = {c.id: i for i, c in enumerate(pf.candidates)}
+    rng = np.random.Generator(np.random.PCG64([pf.seed, 7]))
     shared: dict[tuple[str, str], npt.NDArray[np.float64]] = {}
-    for cid in order:
-        prep = loaded.preps.get(cid)
+    for c in pf.candidates:  # file order, so the streams do not depend on ``ids``
+        prep = loaded.preps.get(c.id)
         if prep is None:
             continue
         for ch, body in prep.comp.bodies.items():
             for m in body.roster:
                 shared.setdefault((ch, m.bloc), rng.standard_normal(draws))
-    out: dict[str, Base] = {}
-    for i, cid in enumerate(order):
+    out: dict[str, CaseDraws] = {}
+    for cid in sorted(want, key=index.__getitem__):
         c = ctx.cands[cid]
+        i = index[cid]
+        g = np.random.Generator(np.random.PCG64([pf.seed, 7, i]))
+        r = c.senate_days_range
+        if r is None or r.low == r.high:
+            length = np.full(draws, c.senate_days if r is None else r.low, dtype=np.int64)
+        else:
+            x = g.triangular(r.low, r.mode, r.high, draws)
+            length = np.clip(np.rint(x), r.low, r.high).astype(np.int64)
         prep = loaded.preps.get(cid)
         if prep is None:
             ph = 1.0 if c.p_house is None else c.p_house
-            house = rng.random(draws) < ph
+            house = g.random(draws) < ph
             q = ctx.p0[cid] / ph if ph > 0 else 0.0
-            out[cid] = (house, ph, min(1.0, q), rng.random(draws))
+            out[cid] = CaseDraws(house, ph, min(1.0, q), g.random(draws), length)
             continue
         arts = [c.article] if c.article is not None else list(prep.scenario.articles)
         path = path_for(prep.rules, prep.scenario, default_path(prep))
@@ -165,29 +210,26 @@ def _base_draws(
             removed |= raw.complete
         n_house = int(house.sum())
         q = float(removed.sum()) / n_house if n_house else 0.0
-        v = rng.random(draws)
+        v = g.random(draws)
         # Removed draws sit below q and the others above it, so u < q reproduces the simulation.
         u = np.where(removed, v * q, q + v * (1.0 - q))
-        out[cid] = (house, n_house / draws, q, u)
+        out[cid] = CaseDraws(house, n_house / draws, q, u, length)
     return out
 
 
-def simulate_policy(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> PolicyResult:
+def simulate_policy(
+    loaded: Loaded,
+    ctx: Ctx,
+    order: tuple[str, ...],
+    base: dict[str, CaseDraws] | None = None,
+) -> PolicyResult:
+    """Walk ``order`` through each draw (``base`` from ``policy_draws``, made here if None)."""
     from .portfolio import excluded_pair, initial_state, place, place_house
 
     pf = loaded.pf
     draws = pf.policy_draws
-    rng = np.random.Generator(np.random.PCG64([pf.seed, 7]))
-    base = _base_draws(loaded, ctx, order, draws, rng)
-    lengths: dict[str, npt.NDArray[np.int64]] = {}
-    for cid in order:
-        c = ctx.cands[cid]
-        r = c.senate_days_range
-        if r is None or r.low == r.high:
-            lengths[cid] = np.full(draws, c.senate_days if r is None else r.low, dtype=np.int64)
-        else:
-            x = rng.triangular(r.low, r.mode, r.high, draws)
-            lengths[cid] = np.clip(np.rint(x), r.low, r.high).astype(np.int64)
+    if base is None:
+        base = policy_draws(loaded, ctx, order)
     mo = pf.momentum
     until = mo.until
     counts = np.zeros(draws, dtype=np.float64)
@@ -206,11 +248,11 @@ def simulate_policy(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> PolicyR
             house = place_house(ctx, cid, st)
             if house is None:
                 continue
-            passed, ph, q, u = base[cid]
+            b = base[cid]
             got = None
-            if passed[j]:
+            if b.house[j]:
                 n_house[cid] += 1
-                got = place(ctx, cid, st, held, senate_days=int(lengths[cid][j]), house=house)
+                got = place(ctx, cid, st, held, senate_days=int(b.length[j]), house=house)
                 if got is None:
                     n_late[cid] += 1
             if got is None:
@@ -227,7 +269,7 @@ def simulate_policy(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> PolicyR
                 day = slot.trial_start if until is None else min(slot.trial_start, until)
                 shift += mo.per_month * max(0, (day - pf.start).days) / DAYS_PER_MONTH
             held += 1
-            if u[j] < _conditional(ph, q, shift):
+            if b.u[j] < _conditional(b.ph, b.q, shift):
                 convictions += 1
                 n_removed[cid] += 1
                 counts[j] += ctx.cands[cid].weight
@@ -251,6 +293,7 @@ def simulate_policy(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> PolicyR
                 trial_end_p10=pct[0],
                 trial_end_p50=pct[1],
                 trial_end_p90=pct[2],
+                p_on_time=n_tried[cid] / n_house[cid] if n_house[cid] else None,
             )
         )
     whole = np.rint(counts).astype(np.int64)
@@ -272,3 +315,40 @@ def simulate_policy(loaded: Loaded, ctx: Ctx, order: tuple[str, ...]) -> PolicyR
         cases=cases,
         notes=notes,
     )
+
+
+def choose_by_policy(
+    loaded: Loaded, ctx: Ctx, orders: list[tuple[str, ...]], plan_values: list[float]
+) -> tuple[int, list[PolicyPlan], list[PolicyResult], str | None]:
+    """Score each of the search's top ``orders`` as a policy and pick one.
+
+    All orders are walked on the same draws (``policy_draws``), so their difference is the
+    order's, not sampling noise. The pick is the best policy value among the plans that meet
+    ``on_time_target``; ties keep the search's ranking. If none meets it, the best policy value
+    is kept and the note says so.
+    """
+    ids = {c for o in orders for c in o}
+    base = policy_draws(loaded, ctx, ids)
+    results = [simulate_policy(loaded, ctx, o, base) for o in orders]
+    target = loaded.pf.on_time_target
+    rows = [
+        PolicyPlan(
+            order=list(o),
+            plan_value=v,
+            policy_value=r.expected_removals,
+            min_on_time=r.min_on_time(),
+            meets_target=r.meets(target),
+        )
+        for o, v, r in zip(orders, plan_values, results, strict=True)
+    ]
+    ok = [i for i, r in enumerate(rows) if r.meets_target] or list(range(len(rows)))
+    top = max(rows[i].policy_value for i in ok)
+    # Ties (within a hair) keep the search's ranking.
+    pick = min(i for i in ok if rows[i].policy_value >= top - 1e-9)
+    note = None
+    if target is not None and not rows[pick].meets_target:
+        note = (
+            f"no plan meets on_time_target {target:g}; kept the best by simulated value "
+            f"(its lowest on-time chance is {rows[pick].min_on_time or 0.0:.2f})"
+        )
+    return pick, rows, results, note

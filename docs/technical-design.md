@@ -126,7 +126,9 @@ draw from the JSON alone, and changes no number:
   (`p`, `source`, `cls`) aligned with the chamber roster.
 
 `what_if` lists the recommended order under other settings, as sensitivity rows with a `kind`:
-`setting` rows change the House lane count (`house_lanes`) or switch trial Saturdays, and `order`
+`setting` rows change the House lane count (`house_lanes`), switch trial Saturdays, or switch
+between full-day and half-day trials (`senate` holds the changed floor settings; the switch is
+offered when `floor_capacity` is 1), and `order`
 rows swap two neighbours in the recommended order (`order` holds the swapped order,
 `base_rescheduled` its value and `best` the recommended order's value). They are computed with
 the sensitivities and never set `fragile`. The page's gate forms use only `gates`: the browser

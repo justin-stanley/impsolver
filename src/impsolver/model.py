@@ -612,6 +612,9 @@ class Portfolio(Strict):
     # Draws for the policy simulation, which runs when a candidate has senate_days_range or
     # p_house, or momentum is set. 0 turns it off.
     policy_draws: int = Field(default=2000, ge=0)
+    # With the policy simulation: drop any plan in which a tried case has a smaller chance than
+    # this of its trial being held in time once the House impeaches.
+    on_time_target: Annotated[float, Field(gt=0.0, le=1.0)] | None = None
     roster_changes: list[RosterChange] = []
     candidates: list[PortfolioCandidate]
 
