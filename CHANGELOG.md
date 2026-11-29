@@ -7,6 +7,12 @@ All notable changes are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- Portfolio Senate floor settings: a `senate` block (`floor_capacity`, `trial_share`,
+  `max_concurrent_trials`, `committee_capacity`, `congress_end`, `reserved` floor time) and
+  candidate `senate_days_range`, `transmittal_days` and `pretrial_days`. They are validated and
+  reported with a `note:`; the scheduler does not use them yet, so results do not change.
+- An optional `cp` extra (`pip install impsolver[cp]`) that installs OR-Tools for the coming
+  CP-SAT solver.
 - A security-scan workflow: Trivy scans the repository (locked dependencies, secrets,
   misconfiguration) and Grype scans an SBOM of the installed wheel, on pull requests, on `main`
   and weekly. Findings go to the Security tab; a high or critical vulnerability with a fix fails

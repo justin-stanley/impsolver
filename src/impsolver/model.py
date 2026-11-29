@@ -448,6 +448,61 @@ class Calendar(Strict):
     trial_saturdays: bool = True
 
 
+class ReservedFloor(Strict):
+    """Competing Senate business taking ``share`` of each sitting day, ``start`` to ``end``."""
+
+    start: LooseDate
+    end: LooseDate
+    share: Annotated[float, Field(gt=0.0, le=1.0)]
+    label: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> ReservedFloor:
+        if self.end < self.start:
+            raise ValueError(f"reserved floor time {self.label or self.start}: end is before start")
+        return self
+
+
+class SenateFloor(Strict):
+    """How the Senate floor is shared. The defaults are one full-day trial at a time."""
+
+    floor_capacity: Annotated[float, Field(gt=0.0, le=1.0)] = 1.0
+    trial_share: Annotated[float, Field(gt=0.0, le=1.0)] = 1.0
+    max_concurrent_trials: int = Field(default=1, ge=1)
+    committee_capacity: int | None = Field(default=None, ge=1)
+    congress_end: LooseDate | None = None
+    reserved: list[ReservedFloor] = []
+
+    @model_validator(mode="after")
+    def _check(self) -> SenateFloor:
+        if self.trial_share > self.floor_capacity:
+            raise ValueError("senate.trial_share is larger than senate.floor_capacity")
+        for r in self.reserved:
+            if r.share + self.trial_share > self.floor_capacity + 1e-9:
+                raise ValueError(
+                    f"reserved floor time {r.label or r.start} leaves no room for a trial "
+                    "(share + trial_share > floor_capacity)"
+                )
+        return self
+
+    def is_default(self) -> bool:
+        return self == SenateFloor()
+
+
+class DaysRange(Strict):
+    """A low, most likely and high number of working days."""
+
+    low: int = Field(ge=1)
+    mode: int = Field(ge=1)
+    high: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> DaysRange:
+        if not self.low <= self.mode <= self.high:
+            raise ValueError("a days range needs low <= mode <= high")
+        return self
+
+
 class Succession(Strict):
     on_removal_of: str
     becomes: str | None
@@ -460,6 +515,9 @@ class PortfolioCandidate(Strict):
     article: str | None = None
     house_days: int = Field(ge=1)
     senate_days: int = Field(ge=1)
+    senate_days_range: DaysRange | None = None
+    transmittal_days: int = Field(default=0, ge=0)
+    pretrial_days: int = Field(default=0, ge=0)
     release: LooseDate | None = None
     deadline: LooseDate | None = None
     weight: float = Field(default=1.0, gt=0.0)
@@ -474,6 +532,9 @@ class PortfolioCandidate(Strict):
     def _check(self) -> PortfolioCandidate:
         if (self.scenario is None) == (self.p is None):
             raise ValueError(f"candidate {self.id}: give exactly one of scenario or p")
+        r = self.senate_days_range
+        if r is not None and not r.low <= self.senate_days <= r.high:
+            raise ValueError(f"candidate {self.id}: senate_days must lie within senate_days_range")
         return self
 
 
@@ -511,6 +572,7 @@ class Portfolio(Strict):
     exact_limit: int = Field(default=10, ge=1)
     seed: int = 0
     calendar: Calendar = Calendar()
+    senate: SenateFloor = SenateFloor()
     roster_changes: list[RosterChange] = []
     candidates: list[PortfolioCandidate]
 
@@ -529,4 +591,7 @@ class Portfolio(Strict):
                     raise ValueError(f"candidate {c.id} has a succession rule with unknown ids")
         if self.deadline < self.start:
             raise ValueError("deadline is before start")
+        end = self.senate.congress_end
+        if end is not None and end < self.start:
+            raise ValueError("senate.congress_end is before start")
         return self

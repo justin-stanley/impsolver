@@ -81,6 +81,34 @@
       "title": "ChamberCalendar",
       "type": "object"
     },
+    "DaysRange": {
+      "additionalProperties": false,
+      "description": "A low, most likely and high number of working days.",
+      "properties": {
+        "low": {
+          "minimum": 1,
+          "title": "Low",
+          "type": "integer"
+        },
+        "mode": {
+          "minimum": 1,
+          "title": "Mode",
+          "type": "integer"
+        },
+        "high": {
+          "minimum": 1,
+          "title": "High",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "low",
+        "mode",
+        "high"
+      ],
+      "title": "DaysRange",
+      "type": "object"
+    },
     "Member": {
       "additionalProperties": false,
       "properties": {
@@ -282,6 +310,29 @@
           "title": "Senate Days",
           "type": "integer"
         },
+        "senate_days_range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DaysRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "transmittal_days": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Transmittal Days",
+          "type": "integer"
+        },
+        "pretrial_days": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Pretrial Days",
+          "type": "integer"
+        },
         "release": {
           "anyOf": [
             {
@@ -370,6 +421,40 @@
       "title": "PortfolioCandidate",
       "type": "object"
     },
+    "ReservedFloor": {
+      "additionalProperties": false,
+      "description": "Competing Senate business taking ``share`` of each sitting day, ``start`` to ``end``.",
+      "properties": {
+        "start": {
+          "format": "date",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "format": "date",
+          "title": "End",
+          "type": "string"
+        },
+        "share": {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "title": "Share",
+          "type": "number"
+        },
+        "label": {
+          "default": "",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "share"
+      ],
+      "title": "ReservedFloor",
+      "type": "object"
+    },
     "RosterChange": {
       "additionalProperties": false,
       "description": "A seat that changes hands on ``date``: ``vacate`` empties a seat, ``seat`` fills one.\n\nGive both to replace a member. A Senate change applies to every scenario candidate whose\ntrial starts on or after ``date``; a House change applies to every scenario candidate whose\nHouse vote (the last day of its House phase) falls on or after ``date``.",
@@ -416,6 +501,68 @@
         "chamber"
       ],
       "title": "RosterChange",
+      "type": "object"
+    },
+    "SenateFloor": {
+      "additionalProperties": false,
+      "description": "How the Senate floor is shared. The defaults are one full-day trial at a time.",
+      "properties": {
+        "floor_capacity": {
+          "default": 1.0,
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "title": "Floor Capacity",
+          "type": "number"
+        },
+        "trial_share": {
+          "default": 1.0,
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "title": "Trial Share",
+          "type": "number"
+        },
+        "max_concurrent_trials": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Max Concurrent Trials",
+          "type": "integer"
+        },
+        "committee_capacity": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Committee Capacity"
+        },
+        "congress_end": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Congress End"
+        },
+        "reserved": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ReservedFloor"
+          },
+          "title": "Reserved",
+          "type": "array"
+        }
+      },
+      "title": "SenateFloor",
       "type": "object"
     },
     "Succession": {
@@ -538,6 +685,17 @@
           ]
         },
         "trial_saturdays": true
+      }
+    },
+    "senate": {
+      "$ref": "#/$defs/SenateFloor",
+      "default": {
+        "floor_capacity": 1.0,
+        "trial_share": 1.0,
+        "max_concurrent_trials": 1,
+        "committee_capacity": null,
+        "congress_end": null,
+        "reserved": []
       }
     },
     "roster_changes": {
