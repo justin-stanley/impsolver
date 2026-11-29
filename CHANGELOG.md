@@ -6,6 +6,12 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A security-scan workflow: Trivy scans the repository (locked dependencies, secrets,
+  misconfiguration) and Grype scans an SBOM of the installed wheel, on pull requests, on `main`
+  and weekly. Findings go to the Security tab; a high or critical vulnerability with a fix fails
+  the check.
+
 ## [0.3.0] - 2026-11-29
 
 House seat changes in portfolios, per-chamber flip caps, the presiding officer on the planning
