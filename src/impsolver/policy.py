@@ -83,6 +83,9 @@ class PolicyPlan(BaseModel):
     plan_value: float  # expected removals on the fixed calendar
     policy_value: float  # expected removals as a policy
     min_on_time: float | None  # the smallest p_on_time over its cases
+    # Cases tried in another scored plan but not in this one; with ``on_time_target`` such a
+    # plan does not meet it, so a target cannot be met by leaving the late case out.
+    left_out: list[str] = []
     meets_target: bool  # every case meets ``on_time_target`` (True without one)
 
 
@@ -168,7 +171,9 @@ def policy_draws(loaded: Loaded, ctx: Ctx, ids: Iterable[str]) -> dict[str, Case
     draws = pf.policy_draws
     want = set(ids)
     index = {c.id: i for i, c in enumerate(pf.candidates)}
-    rng = np.random.Generator(np.random.PCG64([pf.seed, 7]))
+    # Keys [seed, 8] for the shared stream and [seed, 7, i + 1] per case: numpy pads short
+    # seed lists with zeros, so [seed, 7] would draw the same numbers as [seed, 7, 0].
+    rng = np.random.Generator(np.random.PCG64([pf.seed, 8]))
     shared: dict[tuple[str, str], npt.NDArray[np.float64]] = {}
     for c in pf.candidates:  # file order, so the streams do not depend on ``ids``
         prep = loaded.preps.get(c.id)
@@ -181,7 +186,7 @@ def policy_draws(loaded: Loaded, ctx: Ctx, ids: Iterable[str]) -> dict[str, Case
     for cid in sorted(want, key=index.__getitem__):
         c = ctx.cands[cid]
         i = index[cid]
-        g = np.random.Generator(np.random.PCG64([pf.seed, 7, i]))
+        g = np.random.Generator(np.random.PCG64([pf.seed, 7, i + 1]))
         r = c.senate_days_range
         if r is None or r.low == r.high:
             length = np.full(draws, c.senate_days if r is None else r.low, dtype=np.int64)
@@ -238,6 +243,9 @@ def simulate_policy(
     n_late = dict.fromkeys(order, 0)
     n_removed = dict.fromkeys(order, 0)
     ends: dict[str, list[int]] = {cid: [] for cid in order}
+    # Draws in which the House would impeach, whether or not its phase still fits: the
+    # denominator of p_on_time, so a House phase pushed out of the window counts as late.
+    n_due = dict.fromkeys(order, 0)
     for j in range(draws):
         st = initial_state(ctx)
         done: list[str] = []
@@ -245,10 +253,11 @@ def simulate_policy(
         for cid in order:
             if any(excluded_pair(ctx, cid, o) for o in done):
                 continue
+            b = base[cid]
+            n_due[cid] += int(b.house[j])
             house = place_house(ctx, cid, st)
             if house is None:
                 continue
-            b = base[cid]
             got = None
             if b.house[j]:
                 n_house[cid] += 1
@@ -293,7 +302,7 @@ def simulate_policy(
                 trial_end_p10=pct[0],
                 trial_end_p50=pct[1],
                 trial_end_p90=pct[2],
-                p_on_time=n_tried[cid] / n_house[cid] if n_house[cid] else None,
+                p_on_time=n_tried[cid] / n_due[cid] if n_due[cid] else None,
             )
         )
     whole = np.rint(counts).astype(np.int64)
@@ -329,6 +338,7 @@ def choose_by_policy(
     """
     ids = {c for o in orders for c in o}
     base = policy_draws(loaded, ctx, ids)
+    index = {c.id: i for i, c in enumerate(loaded.pf.candidates)}
     results = [simulate_policy(loaded, ctx, o, base) for o in orders]
     target = loaded.pf.on_time_target
     rows = [
@@ -337,7 +347,8 @@ def choose_by_policy(
             plan_value=v,
             policy_value=r.expected_removals,
             min_on_time=r.min_on_time(),
-            meets_target=r.meets(target),
+            left_out=sorted(ids - set(o), key=index.__getitem__),
+            meets_target=r.meets(target) and (target is None or ids <= set(o)),
         )
         for o, v, r in zip(orders, plan_values, results, strict=True)
     ]
