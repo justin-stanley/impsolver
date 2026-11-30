@@ -15,6 +15,9 @@ All notable changes are listed here. The format follows
   impeached, less often than this; per-case `p_on_time` in the policy result. A plan that
   leaves out a case another plan tries does not meet it (`left_out` in `policy_plans`).
 - A what-if row that switches between full-day trials and half-day trials two at a time.
+- Planning page, Floor time: a Senate floor row per trial that can sit at once on a shared
+  floor, bands for reserved floor time, a line at `congress_end`, and whiskers from the 10th to
+  the 90th percentile of each trial's end date when the plan was simulated as a policy.
 
 ## [0.4.0] - 2026-11-29
 

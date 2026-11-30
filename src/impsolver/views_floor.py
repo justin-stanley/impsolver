@@ -3,9 +3,12 @@
 """The Floor time tab of the planning page: the plan drawn by resource, not by case.
 
 The lane calendar has one row per House lane, one for cases waiting for the Senate floor, one
-for Senate committee work and one for the single Senate floor, so queues and idle time show as
-gaps on a row. Beside it: the session-day budget, the rule behind each date, the numbers behind
-each left-out case, and what the order costs each case in fatigue. Everything is drawn from the
+for Senate committee work and one for the Senate floor (one per trial that can sit at once on a
+shared floor), so queues and idle time show as gaps on a row. Floor time reserved for other
+business shows as a band, and when the plan was simulated as a policy each trial gets a whisker
+from the 10th to the 90th percentile of its last day. Beside it: the session-day budget, the
+rule behind each date, the numbers behind each left-out case, and what the order costs each case
+in fatigue. Everything is drawn from the
 report's ``inputs``, the annotated slots, ``budget`` and ``dropped``.
 """
 
@@ -15,7 +18,7 @@ import datetime as dt
 import html
 
 from .model import Portfolio
-from .portfolio import Dropped, PlanOut, PortfolioResult, Slot, excluded_reason_text
+from .portfolio import Dropped, Floor, PlanOut, PortfolioResult, Slot, excluded_reason_text
 
 ONE = dt.timedelta(days=1)
 
@@ -72,6 +75,10 @@ def _fit(label: str, width: float, short: str = "") -> str:
 # --------------------------------------------------------------- lane calendar
 
 
+def _share(x: float) -> str:
+    return "all" if x >= 1.0 - 1e-9 else f"{x:g}"
+
+
 def calendar_summary(plan: PlanOut) -> str:
     waits = [(s.wait_trial_days or 0, s.id) for s in plan.slots]
     longest = max(waits, default=(0, ""))
@@ -86,11 +93,24 @@ def calendar_summary(plan: PlanOut) -> str:
     return text
 
 
-def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool = False) -> str:
-    """Inline SVG: one row per resource, a bar per phase, gaps for waiting and idle time."""
+def lane_calendar(
+    pf: Portfolio,
+    plan: PlanOut,
+    res: PortfolioResult,
+    full: bool = False,
+    whiskers: bool = True,
+) -> str:
+    """Inline SVG: one row per resource, a bar per phase, gaps for waiting and idle time.
+
+    ``whiskers`` draws the policy simulation's spread of each trial's end; pass False when
+    ``plan`` was scheduled under other settings than the ones ``res.policy`` simulated.
+    """
     slots = plan.slots
     start = pf.start
     last = max((s.trial_end for s in slots), default=pf.start)
+    pol = res.policy if whiskers else None
+    if pol is not None and pol.order == plan.order:  # room for the policy's end-date whiskers
+        last = max([last, *(cp.trial_end_p90 for cp in pol.cases if cp.trial_end_p90)])
     end = max(pf.deadline, last) if full else min(max(pf.deadline, last), last + 45 * ONE)
     span = max(1, (end - start).days)
     left, width, row_h, top = 150.0, 850.0, 34.0, 34.0
@@ -100,10 +120,33 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
     rows.append(("wait", "Waiting for the floor"))
     if has_committee:
         rows.append(("committee", "Senate committee"))
-    rows.append(("floor", "Senate floor"))
+    # A shared floor (trials side by side) gets one row per trial that can sit at once; each
+    # trial goes on the first row free on its first day.
+    f = pf.senate
+    shared = f.trial_share < 1.0 - 1e-9 or f.max_concurrent_trials > 1
+    floor_of: dict[str, str] = {}
+    n_floor = 1
+    if shared:
+        free: list[dt.date] = []
+        for t in sorted(slots, key=lambda t: (t.trial_start, t.id)):
+            k = next((i for i, d in enumerate(free) if d < t.trial_start), None)
+            if k is None:
+                free.append(t.trial_end)
+                k = len(free) - 1
+            else:
+                free[k] = t.trial_end
+            floor_of[t.id] = "floor" if k == 0 else f"floor{k + 1}"
+        n_floor = max(1, len(free))
+    floor_rows = ["floor"] + [f"floor{k}" for k in range(2, n_floor + 1)]
+    if n_floor == 1:
+        rows.append(("floor", "Senate floor"))
+    else:
+        rows += [(key, f"Senate floor {k}") for k, key in enumerate(floor_rows, 1)]
     row_y = {key: top + i * row_h for i, (key, _) in enumerate(rows)}
     bottom = top + row_h * len(rows)
-    height = bottom + 30
+    ce = f.congress_end
+    show_ce = ce is not None and start <= ce <= end
+    height = bottom + (44 if show_ce else 30)
 
     def x(d: dt.date) -> float:
         return left + width * (d - start).days / span
@@ -132,6 +175,19 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
                 f'height="{row_h * len(keys) - 2}" fill="var(--recess)"><title>{who} recess '
                 f"{a} to {b}</title></rect>"
             )
+    # Floor time reserved for other business: a band on the floor rows, darker for a larger share.
+    for r in f.reserved:
+        ext = clip(r.start, r.end)
+        if ext is None:
+            continue
+        what = f"{r.label}: " if r.label else ""
+        parts.append(
+            f'<rect x="{ext[0]:.1f}" y="{row_y[floor_rows[0]] + 1}" '
+            f'width="{max(1.0, ext[1] - ext[0]):.1f}" height="{row_h * len(floor_rows) - 2}" '
+            f'fill="var(--wait)" fill-opacity="{0.15 + 0.35 * r.share:.2f}">'
+            f"<title>{e(what)}{_share(r.share)} of the floor reserved {r.start} to {r.end}"
+            f"</title></rect>"
+        )
     weekly = span < 60
     d = start + (7 - start.weekday()) * ONE if weekly else dt.date(start.year, start.month, 1)
     parts.append(f'<text x="{left}" y="{top - 12}" class="muted">{start:%b} {start.day}</text>')
@@ -156,14 +212,20 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
         d = d + 7 * ONE if weekly else dt.date(d.year + (d.month == 12), d.month % 12 + 1, 1)
     for key, name in rows:
         y = row_y[key]
-        weight = ' style="font-weight:600"' if key == "floor" else ""
+        weight = ' style="font-weight:600"' if key.startswith("floor") else ""
         parts.append(
             f'<line x1="0" x2="{left + width}" y1="{y + row_h}" y2="{y + row_h}" '
             f'stroke="var(--line)"/><text x="4" y="{y + 21}"{weight}>{name}</text>'
         )
 
     def bar(
-        key: str, a: dt.date, b: dt.date, style: str, label: str, title: str, short: str = ""
+        key: str,
+        a: dt.date,
+        b: dt.date,
+        style: str,
+        label: str,
+        title: str,
+        short: str = "",
     ) -> None:
         ext = clip(a, b)
         if ext is None:
@@ -179,6 +241,29 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
             parts.append(
                 f'<text x="{ext[0] + w / 2:.1f}" y="{y + 15}" text-anchor="middle">{e(text)}</text>'
             )
+
+    # The policy simulation's 10th to 90th percentile of each trial's last day, when this plan
+    # is the one simulated.
+    ends: dict[str, tuple[dt.date, dt.date]] = {}
+    if pol is not None and pol.order == plan.order:
+        for cp in pol.cases:
+            if cp.trial_end_p10 is not None and cp.trial_end_p90 is not None:
+                if cp.trial_end_p10 < cp.trial_end_p90:
+                    ends[cp.id] = (cp.trial_end_p10, cp.trial_end_p90)
+
+    def whisker(key: str, cid: str, a: dt.date, b: dt.date) -> None:
+        ext = clip(a, b)
+        if ext is None:
+            return
+        y = row_y[key] + row_h - 3  # under the bar, clear of its label
+        x0, x1 = ext[0], max(ext[0] + 1.0, ext[1] - 1)
+        parts.append(
+            f'<g stroke="var(--ink)" stroke-width="1.5"><title>{e(cid)}: as a policy the trial '
+            f"ends between {a} and {b} in 80% of the draws in which it is held</title>"
+            f'<line x1="{x0:.1f}" x2="{x1:.1f}" y1="{y:.1f}" y2="{y:.1f}"/>'
+            f'<line x1="{x0:.1f}" x2="{x0:.1f}" y1="{y - 2.5:.1f}" y2="{y + 2.5:.1f}"/>'
+            f'<line x1="{x1:.1f}" x2="{x1:.1f}" y1="{y - 2.5:.1f}" y2="{y + 2.5:.1f}"/></g>'
+        )
 
     solid = 'fill="var(--chip)" stroke="var(--muted)"'
     floor = 'fill="var(--trial)" fill-opacity="0.35" stroke="var(--trial)" stroke-width="1.5"'
@@ -217,26 +302,47 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
                 f"waits {s.wait_trial_days}",
             )
         tdays = f" · {s.trial_days} days" if s.trial_days is not None else ""
+        if shared and s.trial_days and f.trial_share < 1.0 - 1e-9:
+            tdays += f" at {f.trial_share:g}"
+        how = ""
+        if shared and s.trial_days:
+            how = f", sat {s.trial_days} days at {_share(f.trial_share)} of each day"
+        elif s.trial_days is not None:
+            how = f", {s.trial_days} days"
+        row = floor_of.get(s.id, "floor")
         bar(
-            "floor",
+            row,
             s.trial_start,
             s.trial_end,
             floor,
             f"{s.id}{tdays}",
-            f"{s.id}: Senate trial {s.trial_start} to {s.trial_end}{tdays.replace(' · ', ', ')}",
+            f"{s.id}: Senate trial {s.trial_start} to {s.trial_end}{how}",
             s.id,
         )
-    trials = sorted(slots, key=lambda s: s.trial_start)
-    for t0, t1 in zip(trials, trials[1:], strict=False):
-        if (t1.trial_start - t0.trial_end).days > 1:
-            bar(
-                "floor",
-                t0.trial_end + ONE,
-                t1.trial_start - ONE,
-                dotted,
-                "idle",
-                f"Senate floor idle {t0.trial_end + ONE} to {t1.trial_start - ONE}",
-            )
+        spread = ends.get(s.id)
+        if spread is not None:
+            whisker(row, s.id, *spread)
+    # Idle floor: no trial sitting between one trial's end and the next start. Days on which
+    # reserved business leaves less than a trial's share are not idle: the band shows them.
+    room = Floor(pf)
+
+    def idle(a: dt.date, b: dt.date) -> None:
+        run: dt.date | None = None
+        d = a
+        while d <= b + ONE:
+            open_ = d <= b and room.capacity - room.reserved_on(d.toordinal()) >= room.share
+            if open_ and run is None:
+                run = d
+            elif not open_ and run is not None:
+                bar("floor", run, d - ONE, dotted, "idle", f"Senate floor idle {run} to {d - ONE}")
+                run = None
+            d += ONE
+
+    reach: dt.date | None = None
+    for t in sorted(slots, key=lambda s: (s.trial_start, s.trial_end)):
+        if reach is not None and (t.trial_start - reach).days > 1:
+            idle(reach + ONE, t.trial_start - ONE)
+        reach = t.trial_end if reach is None else max(reach, t.trial_end)
     for n, day in enumerate(res.epochs, 1):
         if start <= day <= end:
             where = " and ".join(sorted({rc.chamber for rc in pf.roster_changes if rc.date == day}))
@@ -245,6 +351,15 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
                 f'stroke="var(--ink)" stroke-dasharray="2 2"><title>roster change {n}: {day}'
                 f"{f' ({where})' if where else ''}</title></line>"
             )
+    if show_ce and ce is not None:
+        xc = x(ce)
+        parts.append(
+            f'<line x1="{xc:.1f}" x2="{xc:.1f}" y1="{top - 6}" y2="{bottom}" '
+            f'stroke="var(--deadline)" stroke-width="1.5" stroke-dasharray="8 2 1 2">'
+            f"<title>end of the Congress {ce}: no trial sits on or after it</title></line>"
+            f'<text x="{xc - 4:.1f}" y="{bottom + 34}" text-anchor="end" '
+            f'style="fill:var(--deadline)">end of the Congress {ce}</text>'
+        )
     if pf.deadline <= end:
         xd = x(pf.deadline)
         parts.append(
@@ -277,6 +392,16 @@ CALENDAR_KEY = (
     'fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/></svg>waiting for the floor</span>'
     '<span><svg width="18" height="12"><rect x="1" y="1" width="16" height="10" rx="3" '
     'fill="none" stroke="var(--muted)" stroke-dasharray="1 3"/></svg>floor idle</span>'
+    '<span><svg width="18" height="12"><rect width="18" height="12" fill="var(--wait)" '
+    'fill-opacity="0.4"/></svg>floor reserved for other business</span>'
+    '<span><svg width="18" height="12"><g stroke="var(--ink)" stroke-width="1.5">'
+    '<line x1="2" x2="16" y1="6" y2="6"/><line x1="2" x2="2" y1="2" y2="10"/>'
+    '<line x1="16" x2="16" y1="2" y2="10"/></g></svg>trial end, 10th to 90th percentile</span>'
+    '<span><svg width="18" height="12"><line x1="9" x2="9" y1="0" y2="12" '
+    'stroke="var(--deadline)" stroke-width="1.5" stroke-dasharray="8 2 1 2"/></svg>'
+    "end of the Congress</span>"
+    '<span><svg width="18" height="12"><line x1="9" x2="9" y1="0" y2="12" '
+    'stroke="var(--deadline)" stroke-width="2" stroke-dasharray="4 3"/></svg>deadline</span>'
     '<span><svg width="18" height="12"><rect width="18" height="12" fill="var(--recess)"/></svg>'
     "recess</span></div>"
 )
@@ -450,9 +575,25 @@ def left_out_table(res: PortfolioResult) -> str:
 
 def plan_views(pf: Portfolio, plan: PlanOut, res: PortfolioResult) -> str:
     """The lane calendar, its full-window version, the day budget and the date reasons."""
+    pol = res.policy
+    ranged = (
+        pol is not None
+        and pol.order == plan.order
+        and any(
+            cp.trial_end_p10 is not None
+            and cp.trial_end_p90 is not None
+            and cp.trial_end_p10 < cp.trial_end_p90
+            for cp in pol.cases
+        )
+    )
+    spread = (
+        "Bars use the supplied durations; the whisker under a trial is the 10th to 90th "
+        "percentile of its last day when the plan is simulated as a policy."
+        if ranged
+        else "Durations are the supplied numbers; no range is drawn around them."
+    )
     return (
-        f"<p class=note>{e(calendar_summary(plan))} Bar labels count session days. Durations "
-        "are the supplied numbers; no range is drawn around them.</p>"
+        f"<p class=note>{e(calendar_summary(plan))} Bar labels count session days. {spread}</p>"
         f"{lane_calendar(pf, plan, res)}{CALENDAR_KEY}"
         '<details class="full"><summary>Show the whole window to the deadline</summary>'
         f"{lane_calendar(pf, plan, res, full=True)}</details>"

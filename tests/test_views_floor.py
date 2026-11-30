@@ -10,6 +10,7 @@ import pytest
 from impsolver.portfolio import Loaded, PortfolioResult, load, solve
 from impsolver.report import render
 from impsolver.views_floor import (
+    CALENDAR_KEY,
     budget_table,
     calendar_summary,
     date_reasons,
@@ -17,7 +18,9 @@ from impsolver.views_floor import (
     floor_ready,
     lane_calendar,
     left_out_table,
+    plan_views,
 )
+from impsolver.views_whatif import other_settings
 from tests.test_portfolio import c, pf
 
 REPO = Path(__file__).resolve().parents[1]
@@ -139,3 +142,73 @@ def test_page_uses_the_floor_views(loaded: Loaded, res: PortfolioResult) -> None
     assert "Day budget" in html and "Why these dates" in html
     assert "Show the whole window to the deadline" in html
     assert "Timeline of House and Senate work per candidate" not in html
+
+
+def test_shared_floor_rows_reserved_bands_and_end_whiskers() -> None:
+    p = pf(
+        [
+            c("a", 0.6, h=10, s=15, senate_days_range={"low": 8, "mode": 15, "high": 40}),
+            c("b", 0.5, h=12, s=10),
+        ],
+        house_concurrency=2,
+        policy_draws=300,
+        senate={
+            "trial_share": 0.5,
+            "max_concurrent_trials": 2,
+            "congress_end": "2027-11-30",
+            "reserved": [
+                {"start": "2027-03-01", "end": "2027-03-19", "share": 1.0, "label": "approps"}
+            ],
+        },
+    )
+    r = solve(Loaded(p, {}, {"a": 0.6, "b": 0.5}), sensitivities=False)
+    assert r.policy is not None and r.policy.order == r.plans[0].order
+    svg = lane_calendar(p, r.plans[0], r, full=True)
+    assert ">Senate floor 1</text>" in svg and ">Senate floor 2</text>" in svg
+    assert "approps: all of the floor reserved 2027-03-01 to 2027-03-19" in svg
+    assert "a: as a policy the trial ends between" in svg
+    assert "at 0.5 of each day" in svg and "end of the Congress 2027-11-30" in svg
+    # The plain floor keeps one row and no whiskers.
+    plain = pf([c("a", 0.6), c("b", 0.5)], policy_draws=0)
+    r = solve(Loaded(plain, {}, {"a": 0.6, "b": 0.5}), sensitivities=False)
+    svg = lane_calendar(plain, r.plans[0], r)
+    assert 'style="font-weight:600">Senate floor</text>' in svg and "Senate floor 2" not in svg
+    assert "as a policy" not in svg
+
+
+def test_whiskers_stay_off_other_settings_and_the_note_says_when_drawn() -> None:
+    p = pf(
+        [
+            c("a", 0.6, h=10, s=15, senate_days_range={"low": 8, "mode": 15, "high": 40}),
+            c("b", 0.5),
+        ],
+        policy_draws=300,
+    )
+    r = solve(Loaded(p, {}, {"a": 0.6, "b": 0.5}), sensitivities=True)
+    assert "as a policy" in lane_calendar(p, r.plans[0], r)
+    assert "as a policy" not in lane_calendar(p, r.plans[0], r, whiskers=False)
+    assert "as a policy" not in other_settings(p, r)
+    note = plan_views(p, r.plans[0], r)
+    assert "no range is drawn" not in note and "10th to 90th percentile of its last day" in note
+
+
+def test_no_idle_bar_over_fully_reserved_floor_and_the_congress_line_is_labelled() -> None:
+    p = pf(
+        [c("a", 0.6, h=5, s=10), c("b", 0.5, h=5, s=10)],
+        policy_draws=0,
+        senate={
+            "congress_end": "2027-11-30",
+            "reserved": [{"start": "2027-03-01", "end": "2027-03-19", "share": 1.0}],
+        },
+    )
+    r = solve(Loaded(p, {}, {"a": 0.6, "b": 0.5}), sensitivities=False)
+    plan = r.plans[0].model_copy(deep=True)
+    first, second = plan.slots
+    first.trial_end = dt.date(2027, 2, 26)
+    second.trial_start, second.trial_end = dt.date(2027, 3, 22), dt.date(2027, 4, 2)
+    svg = lane_calendar(p, plan, r, full=True)
+    assert "Senate floor idle 2027-03-01" not in svg
+    assert "Senate floor idle 2027-02-27 to 2027-02-28" in svg
+    assert "Senate floor idle 2027-03-20 to 2027-03-21" in svg
+    assert ">end of the Congress 2027-11-30</text>" in svg
+    assert "end of the Congress</span>" in CALENDAR_KEY

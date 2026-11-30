@@ -218,7 +218,7 @@ def other_settings(pf: Portfolio, res: PortfolioResult) -> str:
         blocks.append(
             f'<details class="alt"><summary>Calendar: {e(r.label)}</summary>'
             f"<p class=note>Order {e(' → '.join(order))}. {e(_keep_hint(r, pf))}</p>"
-            f"{lane_calendar(alt_pf, plan, res)}</details>"
+            f"{lane_calendar(alt_pf, plan, res, whiskers=False)}</details>"
         )
     return (
         "<h2>Other settings</h2><div class=panel><p class=note>One change at a time, worked out "
