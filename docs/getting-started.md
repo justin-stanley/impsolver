@@ -14,7 +14,7 @@ extra, so nothing else is required, and everything runs offline.
     use `--greedy`.
 
 ```bash
-pip install "git+https://github.com/justin-stanley/impsolver@v0.4.0"
+pip install "git+https://github.com/justin-stanley/impsolver@v0.5.0"
 impsolver --help
 ```
 
