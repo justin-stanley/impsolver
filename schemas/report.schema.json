@@ -1006,6 +1006,14 @@
           ],
           "title": "Min On Time"
         },
+        "left_out": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Left Out",
+          "type": "array"
+        },
         "meets_target": {
           "title": "Meets Target",
           "type": "boolean"

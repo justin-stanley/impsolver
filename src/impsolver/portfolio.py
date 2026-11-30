@@ -1580,6 +1580,7 @@ def solve(
             why = why.replace("the MIP", who)
             how = SolverChoice("beam", time_limit, [f"{who} not used: {why}; used the beam search"])
     order, _, plans, used = _best_value(ctx, exhaustive, how)
+    fixed = order  # the best on the fixed calendar, before any choice by simulation
     tops: list[PlanOut] = []
     seen: set[tuple[str, ...]] = set()
     for p in plans:
@@ -1619,11 +1620,16 @@ def solve(
             if len(orders) > 1:
                 policy_plans = rows
                 if orders[pick] != order:
+                    among = (
+                        " among the plans that meet on_time_target"
+                        if any(r.policy_value > rows[pick].policy_value + 1e-9 for r in rows)
+                        else ""
+                    )
                     policy.notes.insert(
                         0,
                         f"recommended by simulation: of {len(orders)} plans scored as policies "
                         f"(the top plans and each neighbour swap of the best), "
-                        f"{' > '.join(orders[pick])} has the best expected removals",
+                        f"{' > '.join(orders[pick])} has the best expected removals{among}",
                     )
                     order = orders[pick]
                     if all(tuple(t.order) != order for t in tops):
@@ -1636,12 +1642,14 @@ def solve(
                                 slots=[x.model_copy() for x in plan.slots],
                             ),
                         )
-                        tops = tops[: pf.top]
                     tops.sort(key=lambda t: tuple(t.order) != order)  # chosen plan first
             if why:
                 policy.notes.insert(0, why)
     dropped += _left_out(ctx, order)
-    sens = sensitivity(pf, p0, order, exhaustive, p0e, how)
+    # When the simulation picked another order, the rows below measure regret beyond the gap
+    # to the fixed-calendar best already accepted at the supplied settings.
+    gap = max(0.0, _order_value(ctx, fixed) - _order_value(ctx, order)) if order != fixed else 0.0
+    sens = sensitivity(pf, p0, order, exhaustive, p0e, how, gap)
     res = PortfolioResult(
         plans=tops,
         dropped=dropped,
@@ -1664,7 +1672,7 @@ def solve(
     res.policy, res.policy_note, res.policy_plans = policy, policy_note, policy_plans
     if sensitivities:
         res.tornado = tornadoes(loaded, ctx, order)
-        res.what_if = what_if_rows(pf, p0, order, exhaustive, p0e, how)
+        res.what_if = what_if_rows(pf, p0, order, exhaustive, p0e, how, gap)
     res.solver_notes = how.notes
     contract.extend(res, loaded, ctx, order, exhaustive)
     return res
@@ -1677,10 +1685,13 @@ def sensitivity(
     exhaustive: bool,
     p0e: dict[str, list[float]] | None = None,
     how: SolverChoice | None = None,
+    gap: float = 0.0,
 ) -> list[SensRow]:
     """Regret of keeping ``base`` when fatigue or durations differ from the inputs.
 
-    ``how`` picks the solver for each row's best value (see ``_best_value``).
+    ``how`` picks the solver for each row's best value (see ``_best_value``). ``gap`` is the
+    shortfall of ``base`` already accepted at the supplied settings (when the policy simulation
+    chose it over the fixed-calendar best); only regret beyond it counts.
     """
     rows: list[SensRow] = []
     cases: list[tuple[str, float, float]] = [
@@ -1691,7 +1702,7 @@ def sensitivity(
         ctx, _ = make_ctx(pf, p0, d, s, p0e)
         _, best, _, _ = _best_value(ctx, exhaustive, how, label)
         base_v = _order_value(ctx, base)
-        regret = max(0.0, best - base_v)
+        regret = max(0.0, best - base_v - gap)
         slots = [s.model_copy() for s in schedule_order(ctx, base).slots]
         contract.annotate(ctx, slots)
         rows.append(
@@ -1737,10 +1748,12 @@ def what_if_rows(
     exhaustive: bool,
     p0e: dict[str, list[float]] | None = None,
     how: SolverChoice | None = None,
+    gap: float = 0.0,
 ) -> list[SensRow]:
     """The recommended order under other lane and Saturday settings, and each neighbour swap.
 
-    ``how`` picks the solver for each setting's best value (see ``_best_value``).
+    ``how`` picks the solver for each setting's best value (see ``_best_value``); ``gap`` is as
+    in ``sensitivity``.
     """
     k = pf.house_concurrency
     sat = pf.calendar.trial_saturdays
@@ -1759,12 +1772,12 @@ def what_if_rows(
     rows: list[SensRow] = []
     for label, alt, n_lanes in variants:
         ctx, _ = make_ctx(alt, p0, p0e=p0e)
-        # The exact solvers do not model a shared floor, so that row always uses the beam
+        # The exact solvers do not model a shared floor: a row that needs one uses the beam
         # rather than adding a fallback note.
-        row_how = None if alt.senate != pf.senate else how
+        row_how = None if alt.senate != pf.senate and senate_settings_used(alt) else how
         _, best, _, _ = _best_value(ctx, exhaustive, row_how, label)
         base_v = _order_value(ctx, base)
-        regret = max(0.0, best - base_v)
+        regret = max(0.0, best - base_v - gap)
         slots = [s.model_copy() for s in schedule_order(ctx, base).slots]
         contract.annotate(ctx, slots)
         rows.append(

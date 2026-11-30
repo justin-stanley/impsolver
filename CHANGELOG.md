@@ -12,7 +12,8 @@ All notable changes are listed here. The format follows
   best by expected removals as a policy is recommended (`policy_plans` in the JSON). Portfolios
   without policy inputs give the same results.
 - `on_time_target`: set aside plans in which a tried case's trial is held in time, once
-  impeached, less often than this; per-case `p_on_time` in the policy result.
+  impeached, less often than this; per-case `p_on_time` in the policy result. A plan that
+  leaves out a case another plan tries does not meet it (`left_out` in `policy_plans`).
 - A what-if row that switches between full-day trials and half-day trials two at a time.
 
 ## [0.4.0] - 2026-11-29

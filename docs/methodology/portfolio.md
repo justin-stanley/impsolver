@@ -114,7 +114,8 @@ this).
 The result (`policy` in the JSON, "As a policy" in the text) gives expected removals and their
 distribution, and per case the chances it is impeached, tried, too late and removed, with the 10th
 to 90th percentile of its trial's last day and its on-time chance `p_on_time` (the chance its trial
-is held in time once the House impeaches). Succession rules and roster changes are not simulated as
+is held in time in the draws where the House would impeach, so a House phase pushed out of the
+window counts as late). Succession rules and roster changes are not simulated as
 a policy yet, and `policy_note` says so.
 
 ### Choosing the plan by simulation
@@ -132,10 +133,14 @@ on_time_target: 0.9   # every tried case must be held in time in 90% of the draw
 ```
 
 With `on_time_target`, a plan in which any case's `p_on_time` is below the target is set aside
-unless no plan meets it (then the best is kept and a note says so). `on_time_target` alone also
+unless no plan meets it (then the best is kept and a note says so). A plan that leaves out a case
+another scored plan tries does not meet the target either (its `left_out` lists those cases), so
+the target cannot be met by dropping the case at risk. `on_time_target` alone also
 turns the policy simulation on. `policy_plans` in the JSON (and "Plans scored as policies" in the
 text) lists each plan scored, with its fixed-calendar and policy values, its lowest on-time chance
-and whether it meets the target.
+and whether it meets the target. When the simulation picks a plan other than the fixed-calendar
+best, the sensitivity and what-if rows count only regret beyond the gap already accepted at the
+supplied settings, so the choice alone does not make the plan look fragile.
 
 ## Which article counts
 
