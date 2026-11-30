@@ -7,12 +7,13 @@ import math
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from pydantic import ValidationError
 
 from impsolver.cli import main
 from impsolver.model import Portfolio
-from impsolver.policy import needs_policy, simulate_policy
+from impsolver.policy import choose_by_policy, needs_policy, policy_draws, simulate_policy
 from impsolver.portfolio import Loaded, make_ctx, schedule_order, solve
 
 D = dt.date
@@ -204,3 +205,115 @@ def test_notes_when_the_policy_is_off(capsys: pytest.CaptureFixture[str], tmp_pa
     for args in (["validate", "--portfolio", str(f)], ["portfolio", str(f)]):
         assert main(args) == 0
         assert "note: policy_draws is 0" in capsys.readouterr().err
+
+
+def _solve(p: Portfolio, **kw: Any):  # type: ignore[no-untyped-def]
+    return solve(Loaded(p, {}, {x.id: x.p or 0.0 for x in p.candidates}), **kw)
+
+
+def test_the_top_plans_are_ranked_as_policies() -> None:
+    # On the fixed calendar the two orders tie; momentum decides which goes first.
+    cands = [c("hi", 0.9), c("lo", 0.1)]
+    up = _solve(pf(cands, top=2, momentum={"conviction": 1.0}), sensitivities=False)
+    down = _solve(pf(cands, top=2, momentum={"conviction": -1.0}), sensitivities=False)
+    assert up.plans[0].order == ["hi", "lo"] and down.plans[0].order == ["lo", "hi"]
+    for r in (up, down):
+        assert r.policy is not None and r.policy.order == r.plans[0].order
+        assert len(r.policy_plans) == 3  # the top two and the swap
+        best = max(x.policy_value for x in r.policy_plans)
+        assert r.policy.expected_removals == best
+
+
+def test_on_time_target_drops_plans_that_risk_a_late_trial() -> None:
+    # Momentum favours trying the strong case a first, but its trial can run long and push b
+    # past b's deadline.
+    cands = [
+        c("a", 0.8, s=10, senate_days_range={"low": 5, "mode": 10, "high": 80}),
+        c("b", 0.3, s=10, deadline="2027-04-02"),
+    ]
+    kw: dict[str, Any] = {"top": 3, "house_concurrency": 2, "momentum": {"conviction": 2.0}}
+    free = _solve(pf(cands, **kw), sensitivities=False)
+    assert free.plans[0].order == ["a", "b"]
+    strict = _solve(pf(cands, on_time_target=0.95, **kw), sensitivities=False)
+    rows = {tuple(x.order): x for x in strict.policy_plans}
+    assert not rows[("a", "b")].meets_target and rows[("b", "a")].meets_target
+    assert rows[("a", "b")].policy_value > rows[("b", "a")].policy_value
+    assert strict.plans[0].order == ["b", "a"]
+    assert strict.policy is not None and strict.policy.order == ["b", "a"]
+    assert any("among the plans that meet on_time_target" in n for n in strict.policy.notes)
+    # The chosen plan joins the top plans without pushing one out.
+    assert len(strict.plans) == 4 and strict.plans[1].order == ["a", "b"]
+    # Leaving b out cannot meet the target that b's own deadline sets.
+    assert rows[("a",)].left_out == ["b"] and not rows[("a",)].meets_target
+    # One case whose long tail misses its own deadline: no plan can meet the target.
+    tight = [
+        c(
+            "a",
+            0.8,
+            s=10,
+            deadline="2027-03-01",
+            **{"senate_days_range": cands[0]["senate_days_range"]},
+        )
+    ]
+    r = _solve(pf(tight, on_time_target=0.999), sensitivities=False)
+    assert r.policy is not None and r.plans[0].order == ["a"]
+    assert "no plan meets on_time_target" in r.policy.notes[0]
+
+
+def test_on_time_target_alone_runs_the_policy() -> None:
+    p = pf([c("a")], on_time_target=0.9)
+    assert needs_policy(p, ["a"])
+    r = _solve(p, sensitivities=False)
+    assert r.policy is not None and r.policy.cases[0].p_on_time == 1.0
+
+
+def test_what_if_switches_between_half_and_full_day_trials() -> None:
+    p = pf([c("a", s=10), c("b", s=10)], house_concurrency=2, policy_draws=0)
+    r = _solve(p, sensitivities=True)
+    row = next(x for x in r.what_if if x.label.startswith("half-day trials"))
+    assert row.senate is not None and row.senate.trial_share == 0.5
+    shared = pf(
+        [c("a", s=10)], senate={"trial_share": 0.5, "max_concurrent_trials": 2}, policy_draws=0
+    )
+    r = _solve(shared, sensitivities=True)
+    assert any(x.label.startswith("full-day trials") for x in r.what_if)
+
+
+def test_sensitivity_rows_do_not_count_the_gap_the_policy_accepted() -> None:
+    cands = [
+        c("a", 0.8, s=10, senate_days_range={"low": 5, "mode": 10, "high": 80}),
+        c("b", 0.3, s=10, deadline="2027-04-02"),
+    ]
+    kw: dict[str, Any] = {"top": 3, "house_concurrency": 2, "momentum": {"conviction": 2.0}}
+    r = _solve(pf(cands, on_time_target=0.95, **kw), sensitivities=True)
+    assert r.plans[0].order == ["b", "a"]  # behind a > b on the fixed calendar
+    same = next(x for x in r.sensitivity if x.label == "fatigue delta +0.0")
+    assert same.regret == 0.0 and not same.fragile
+
+
+def test_a_house_phase_that_no_longer_fits_counts_as_late() -> None:
+    p = pf([c("a", h=5, s=10), c("b", h=400, s=10)], on_time_target=0.9)
+    res, _ = sim(p, ("a", "b"))
+    b = res.cases[1]
+    assert b.p_house == 0.0 and b.p_on_time == 0.0
+    assert not res.meets(0.9)
+
+
+def test_case_streams_do_not_repeat_the_shared_stream() -> None:
+    # numpy pads [seed, 7] with zeros, so the first case once drew the shared stream's numbers.
+    p = pf([c("a", p_house=0.5), c("b")], seed=3)
+    loaded = Loaded(p, {}, {x.id: x.p or 0.0 for x in p.candidates})
+    ctx, _ = make_ctx(p, loaded.p0)
+    d = policy_draws(loaded, ctx, ["a"])["a"]
+    for key in ([3, 7], [3, 8]):
+        g = np.random.Generator(np.random.PCG64(key))
+        assert not np.array_equal(d.house, g.random(p.policy_draws) < 0.5)
+
+
+def test_choose_by_policy_marks_the_cases_a_plan_leaves_out() -> None:
+    p = pf([c("a"), c("b")])
+    loaded = Loaded(p, {}, {x.id: x.p or 0.0 for x in p.candidates})
+    ctx, _ = make_ctx(p, loaded.p0)
+    _, rows, _, _ = choose_by_policy(loaded, ctx, [("a", "b"), ("b",)], [1.0, 0.5])
+    assert rows[0].left_out == [] and rows[1].left_out == ["a"]
+    assert rows[1].meets_target  # no on_time_target, so nothing to meet

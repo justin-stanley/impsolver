@@ -113,9 +113,34 @@ this).
 
 The result (`policy` in the JSON, "As a policy" in the text) gives expected removals and their
 distribution, and per case the chances it is impeached, tried, too late and removed, with the 10th
-to 90th percentile of its trial's last day. The search still ranks plans on the fixed calendar
-with count-based fatigue; momentum and time pressure only enter here. Succession rules and roster
-changes are not simulated as a policy yet, and `policy_note` says so.
+to 90th percentile of its trial's last day and its on-time chance `p_on_time` (the chance its trial
+is held in time in the draws where the House would impeach, so a House phase pushed out of the
+window counts as late). Succession rules and roster changes are not simulated as
+a policy yet, and `policy_note` says so.
+
+### Choosing the plan by simulation
+
+The search ranks plans on the fixed calendar with count-based fatigue, and it keeps only the best
+ordering of each set of cases. So when the policy simulation runs, impsolver scores more than one
+plan as a policy: the `top` plans and every swap of two neighbours in the best one. Every plan is
+walked on the same draws (each case has its own random stream), so differences between plans come
+from the order, not sampling noise. The recommended plan is the one with the best expected removals
+as a policy; a tie keeps the search's choice. Momentum, time pressure, uncertain lengths and failed
+House votes can therefore change the order, and the policy notes say when they did.
+
+```yaml
+on_time_target: 0.9   # every tried case must be held in time in 90% of the draws it is impeached
+```
+
+With `on_time_target`, a plan in which any case's `p_on_time` is below the target is set aside
+unless no plan meets it (then the best is kept and a note says so). A plan that leaves out a case
+another scored plan tries does not meet the target either (its `left_out` lists those cases), so
+the target cannot be met by dropping the case at risk. `on_time_target` alone also
+turns the policy simulation on. `policy_plans` in the JSON (and "Plans scored as policies" in the
+text) lists each plan scored, with its fixed-calendar and policy values, its lowest on-time chance
+and whether it meets the target. When the simulation picks a plan other than the fixed-calendar
+best, the sensitivity and what-if rows count only regret beyond the gap already accepted at the
+supplied settings, so the choice alone does not make the plan look fragile.
 
 ## Which article counts
 
@@ -171,7 +196,7 @@ How it runs:
 - The beam search runs first, and its best plan is the program's starting solution.
 - Each solve has a CPU-time limit, `--time-limit SECONDS` (default 60). CPU time is used because
   CBC's wall clock can run fast when the machine sleeps.
-- The plan, the six sensitivity rows and the three what-if settings are solved separately, so a
+- The plan, the six sensitivity rows and the what-if settings are solved separately, so a
   run can take up to ten times the limit.
 - Only the single proved-best plan is reported, not the top `top` plans.
 - `--exhaustive` cannot be combined with `--solver mip` (or `--solver cp`).

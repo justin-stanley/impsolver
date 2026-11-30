@@ -167,6 +167,12 @@ def _keep_hint(row: SensRow, pf: Portfolio) -> str:
     if row.label.startswith("trial Saturdays"):
         now = "false" if pf.calendar.trial_saturdays else "true"
         return f"To keep it, set calendar.trial_saturdays: {now} in the portfolio file."
+    if row.senate is not None:
+        f = row.senate
+        return (
+            f"To keep it, set senate.trial_share: {f.trial_share:g} and "
+            f"senate.max_concurrent_trials: {f.max_concurrent_trials} in the portfolio file."
+        )
     if row.kind == "order":
         return (
             "The solver picks the order itself; a fixed order can be forced with each "
@@ -202,11 +208,11 @@ def other_settings(pf: Portfolio, res: PortfolioResult) -> str:
             f"<td class=num>{len(r.slots)}</td><td class=num>{r.base_rescheduled:.2f}</td>"
             f"<td class=num>{r.best:.2f}</td></tr>"
         )
-        alt_pf = (
-            pf.model_copy(update={"house_concurrency": r.house_lanes})
-            if r.house_lanes is not None
-            else pf
-        )
+        alt_pf = pf
+        if r.house_lanes is not None:
+            alt_pf = alt_pf.model_copy(update={"house_concurrency": r.house_lanes})
+        if r.senate is not None:
+            alt_pf = alt_pf.model_copy(update={"senate": r.senate})
         order = r.order or [s.id for s in r.slots]
         plan = PlanOut(order=order, expected_removals=r.base_rescheduled, slots=r.slots)
         blocks.append(

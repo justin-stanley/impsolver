@@ -512,6 +512,15 @@ def cmd_portfolio(a: argparse.Namespace) -> int:
                     f"  {cp.id:12} impeached {cp.p_house:.2f}  tried {cp.p_tried:.2f}  "
                     f"too late {cp.p_late:.2f}  removed {cp.p_removed:.3f}{when}"
                 )
+            if r.policy_plans:
+                out.append("  Plans scored as policies (fixed calendar -> as a policy):")
+                for pp in r.policy_plans:
+                    on = "" if pp.min_on_time is None else f"  on time >= {pp.min_on_time:.2f}"
+                    miss = "" if pp.meets_target else "  (misses on_time_target)"
+                    out.append(
+                        f"    {' > '.join(pp.order)}: {pp.plan_value:.3f} -> "
+                        f"{pp.policy_value:.3f}{on}{miss}"
+                    )
             out += [f"  note: {n}" for n in pol.notes]
         elif r.policy_note:
             out.append(f"\nPolicy simulation skipped: {r.policy_note}")

@@ -222,6 +222,18 @@
           ],
           "default": null,
           "title": "Trial End P90"
+        },
+        "p_on_time": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "P On Time"
         }
       },
       "required": [
@@ -965,6 +977,58 @@
       "title": "PlanOut",
       "type": "object"
     },
+    "PolicyPlan": {
+      "description": "One of the search's top plans, scored as a policy.",
+      "properties": {
+        "order": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Order",
+          "type": "array"
+        },
+        "plan_value": {
+          "title": "Plan Value",
+          "type": "number"
+        },
+        "policy_value": {
+          "title": "Policy Value",
+          "type": "number"
+        },
+        "min_on_time": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Min On Time"
+        },
+        "left_out": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Left Out",
+          "type": "array"
+        },
+        "meets_target": {
+          "title": "Meets Target",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "order",
+        "plan_value",
+        "policy_value",
+        "min_on_time",
+        "meets_target"
+      ],
+      "title": "PolicyPlan",
+      "type": "object"
+    },
     "PolicyResult": {
       "properties": {
         "order": {
@@ -1141,6 +1205,20 @@
           "minimum": 0,
           "title": "Policy Draws",
           "type": "integer"
+        },
+        "on_time_target": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On Time Target"
         },
         "roster_changes": {
           "default": [],
@@ -1735,6 +1813,17 @@
           ],
           "default": null,
           "title": "House Lanes"
+        },
+        "senate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SenateFloor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "order": {
           "default": [],
@@ -2615,6 +2704,14 @@
       ],
       "default": null,
       "title": "Policy Note"
+    },
+    "policy_plans": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PolicyPlan"
+      },
+      "title": "Policy Plans",
+      "type": "array"
     }
   },
   "required": [
