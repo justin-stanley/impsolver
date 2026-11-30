@@ -18,7 +18,7 @@ import datetime as dt
 import html
 
 from .model import Portfolio
-from .portfolio import Dropped, PlanOut, PortfolioResult, Slot, excluded_reason_text
+from .portfolio import Dropped, Floor, PlanOut, PortfolioResult, Slot, excluded_reason_text
 
 ONE = dt.timedelta(days=1)
 
@@ -93,12 +93,22 @@ def calendar_summary(plan: PlanOut) -> str:
     return text
 
 
-def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool = False) -> str:
-    """Inline SVG: one row per resource, a bar per phase, gaps for waiting and idle time."""
+def lane_calendar(
+    pf: Portfolio,
+    plan: PlanOut,
+    res: PortfolioResult,
+    full: bool = False,
+    whiskers: bool = True,
+) -> str:
+    """Inline SVG: one row per resource, a bar per phase, gaps for waiting and idle time.
+
+    ``whiskers`` draws the policy simulation's spread of each trial's end; pass False when
+    ``plan`` was scheduled under other settings than the ones ``res.policy`` simulated.
+    """
     slots = plan.slots
     start = pf.start
     last = max((s.trial_end for s in slots), default=pf.start)
-    pol = res.policy
+    pol = res.policy if whiskers else None
     if pol is not None and pol.order == plan.order:  # room for the policy's end-date whiskers
         last = max([last, *(cp.trial_end_p90 for cp in pol.cases if cp.trial_end_p90)])
     end = max(pf.deadline, last) if full else min(max(pf.deadline, last), last + 45 * ONE)
@@ -134,7 +144,9 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
         rows += [(key, f"Senate floor {k}") for k, key in enumerate(floor_rows, 1)]
     row_y = {key: top + i * row_h for i, (key, _) in enumerate(rows)}
     bottom = top + row_h * len(rows)
-    height = bottom + 30
+    ce = f.congress_end
+    show_ce = ce is not None and start <= ce <= end
+    height = bottom + (44 if show_ce else 30)
 
     def x(d: dt.date) -> float:
         return left + width * (d - start).days / span
@@ -243,14 +255,14 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
         ext = clip(a, b)
         if ext is None:
             return
-        y = row_y[key] + row_h / 2
+        y = row_y[key] + row_h - 3  # under the bar, clear of its label
         x0, x1 = ext[0], max(ext[0] + 1.0, ext[1] - 1)
         parts.append(
             f'<g stroke="var(--ink)" stroke-width="1.5"><title>{e(cid)}: as a policy the trial '
             f"ends between {a} and {b} in 80% of the draws in which it is held</title>"
             f'<line x1="{x0:.1f}" x2="{x1:.1f}" y1="{y:.1f}" y2="{y:.1f}"/>'
-            f'<line x1="{x0:.1f}" x2="{x0:.1f}" y1="{y - 5:.1f}" y2="{y + 5:.1f}"/>'
-            f'<line x1="{x1:.1f}" x2="{x1:.1f}" y1="{y - 5:.1f}" y2="{y + 5:.1f}"/></g>'
+            f'<line x1="{x0:.1f}" x2="{x0:.1f}" y1="{y - 2.5:.1f}" y2="{y + 2.5:.1f}"/>'
+            f'<line x1="{x1:.1f}" x2="{x1:.1f}" y1="{y - 2.5:.1f}" y2="{y + 2.5:.1f}"/></g>'
         )
 
     solid = 'fill="var(--chip)" stroke="var(--muted)"'
@@ -310,18 +322,26 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
         spread = ends.get(s.id)
         if spread is not None:
             whisker(row, s.id, *spread)
-    # Idle floor: no trial sitting between one trial's end and the next start.
+    # Idle floor: no trial sitting between one trial's end and the next start. Days on which
+    # reserved business leaves less than a trial's share are not idle: the band shows them.
+    room = Floor(pf)
+
+    def idle(a: dt.date, b: dt.date) -> None:
+        run: dt.date | None = None
+        d = a
+        while d <= b + ONE:
+            open_ = d <= b and room.capacity - room.reserved_on(d.toordinal()) >= room.share
+            if open_ and run is None:
+                run = d
+            elif not open_ and run is not None:
+                bar("floor", run, d - ONE, dotted, "idle", f"Senate floor idle {run} to {d - ONE}")
+                run = None
+            d += ONE
+
     reach: dt.date | None = None
     for t in sorted(slots, key=lambda s: (s.trial_start, s.trial_end)):
         if reach is not None and (t.trial_start - reach).days > 1:
-            bar(
-                "floor",
-                reach + ONE,
-                t.trial_start - ONE,
-                dotted,
-                "idle",
-                f"Senate floor idle {reach + ONE} to {t.trial_start - ONE}",
-            )
+            idle(reach + ONE, t.trial_start - ONE)
         reach = t.trial_end if reach is None else max(reach, t.trial_end)
     for n, day in enumerate(res.epochs, 1):
         if start <= day <= end:
@@ -331,13 +351,14 @@ def lane_calendar(pf: Portfolio, plan: PlanOut, res: PortfolioResult, full: bool
                 f'stroke="var(--ink)" stroke-dasharray="2 2"><title>roster change {n}: {day}'
                 f"{f' ({where})' if where else ''}</title></line>"
             )
-    ce = f.congress_end
-    if ce is not None and start <= ce <= end:
+    if show_ce and ce is not None:
         xc = x(ce)
         parts.append(
             f'<line x1="{xc:.1f}" x2="{xc:.1f}" y1="{top - 6}" y2="{bottom}" '
-            f'stroke="var(--deadline)" stroke-width="1"><title>end of the Congress {ce}: no '
-            f"trial sits on or after it</title></line>"
+            f'stroke="var(--deadline)" stroke-width="1.5" stroke-dasharray="8 2 1 2">'
+            f"<title>end of the Congress {ce}: no trial sits on or after it</title></line>"
+            f'<text x="{xc - 4:.1f}" y="{bottom + 34}" text-anchor="end" '
+            f'style="fill:var(--deadline)">end of the Congress {ce}</text>'
         )
     if pf.deadline <= end:
         xd = x(pf.deadline)
@@ -376,6 +397,11 @@ CALENDAR_KEY = (
     '<span><svg width="18" height="12"><g stroke="var(--ink)" stroke-width="1.5">'
     '<line x1="2" x2="16" y1="6" y2="6"/><line x1="2" x2="2" y1="2" y2="10"/>'
     '<line x1="16" x2="16" y1="2" y2="10"/></g></svg>trial end, 10th to 90th percentile</span>'
+    '<span><svg width="18" height="12"><line x1="9" x2="9" y1="0" y2="12" '
+    'stroke="var(--deadline)" stroke-width="1.5" stroke-dasharray="8 2 1 2"/></svg>'
+    "end of the Congress</span>"
+    '<span><svg width="18" height="12"><line x1="9" x2="9" y1="0" y2="12" '
+    'stroke="var(--deadline)" stroke-width="2" stroke-dasharray="4 3"/></svg>deadline</span>'
     '<span><svg width="18" height="12"><rect width="18" height="12" fill="var(--recess)"/></svg>'
     "recess</span></div>"
 )
@@ -549,9 +575,25 @@ def left_out_table(res: PortfolioResult) -> str:
 
 def plan_views(pf: Portfolio, plan: PlanOut, res: PortfolioResult) -> str:
     """The lane calendar, its full-window version, the day budget and the date reasons."""
+    pol = res.policy
+    ranged = (
+        pol is not None
+        and pol.order == plan.order
+        and any(
+            cp.trial_end_p10 is not None
+            and cp.trial_end_p90 is not None
+            and cp.trial_end_p10 < cp.trial_end_p90
+            for cp in pol.cases
+        )
+    )
+    spread = (
+        "Bars use the supplied durations; the whisker under a trial is the 10th to 90th "
+        "percentile of its last day when the plan is simulated as a policy."
+        if ranged
+        else "Durations are the supplied numbers; no range is drawn around them."
+    )
     return (
-        f"<p class=note>{e(calendar_summary(plan))} Bar labels count session days. Durations "
-        "are the supplied numbers; no range is drawn around them.</p>"
+        f"<p class=note>{e(calendar_summary(plan))} Bar labels count session days. {spread}</p>"
         f"{lane_calendar(pf, plan, res)}{CALENDAR_KEY}"
         '<details class="full"><summary>Show the whole window to the deadline</summary>'
         f"{lane_calendar(pf, plan, res, full=True)}</details>"
