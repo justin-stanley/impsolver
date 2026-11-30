@@ -6,6 +6,12 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
+The Senate plan is chosen by simulation: the top plans are scored as policies, with an optional
+on-time target, and the planning page shows the shared floor, reserved floor time and the spread
+of each trial's end date.
+
 ### Added
 - The recommended plan is chosen by simulation when the policy simulation runs: the top plans
   and each neighbour swap of the best are scored as policies on common random numbers, and the
