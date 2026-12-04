@@ -22,6 +22,7 @@ OUT = Path(__file__).resolve().parent / "generated"
 
 EXAMPLES: dict[str, list[str]] = {
     "backtest": ["backtest"],
+    "priors": ["priors"],
     "evaluate": ["evaluate", "examples/scenario-example.yaml"],
     "flips": ["flips", "examples/scenario-example.yaml", "--gate", "S2"],
     "flips-absence": [
