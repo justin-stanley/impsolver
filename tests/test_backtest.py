@@ -98,7 +98,22 @@ expected_ends_at: S2
 """
     rep = run_backtest([_write(tmp_path, votes)])
     assert rep.ok
-    assert rep.path_checks == ["mixed article I: path B ended at S2", "mixed: ended at S2"]
+    assert rep.path_checks == ["mixed article I: path B did not reach S2", "mixed: ended at S2"]
+
+
+def test_note_distinguishes_no_s2_vote_from_failed_s2_vote(tmp_path: Path) -> None:
+    votes = """votes:
+  - {stage: S1, article: I, yea: 40, nay: 60, expected: PASS}
+  - {stage: S2, article: II, yea: 50, nay: 50, expected: FAIL}
+expected_ends_at: S2
+"""
+    rep = run_backtest([_write(tmp_path, votes)])
+    assert rep.ok
+    assert rep.path_checks == [
+        "mixed article I: path B did not reach S2",
+        "mixed article II: path B ended at S2",
+        "mixed: ended at S2",
+    ]
 
 
 def test_fixture_with_only_optional_stage_votes_fails(tmp_path: Path) -> None:

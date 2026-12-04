@@ -73,10 +73,13 @@ def check_fixture(fx: Fixture, rules: RuleSet) -> tuple[list[BacktestCheck], lis
     )
     all_ok = all(c.ok for c in checks) and case_ok
     for article, ends_at in ends.items():
-        notes.append(
-            f"{fx.case} article {article}: path {fx.path} "
-            + ("completed" if ends_at is None else f"ended at {ends_at}")
-        )
+        if ends_at is None:
+            outcome = "completed"
+        elif (article, ends_at) in last:
+            outcome = f"ended at {ends_at}"  # a vote at that stage failed
+        else:
+            outcome = f"did not reach {ends_at}"  # no vote at that stage was held
+        notes.append(f"{fx.case} article {article}: path {fx.path} {outcome}")
     if not ends:
         notes.append(f"{fx.case}: no vote on a required stage of path {fx.path}")
         return checks, notes, False
