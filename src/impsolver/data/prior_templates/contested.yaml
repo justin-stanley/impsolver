@@ -1,0 +1,10 @@
+# Prior template: PLACEHOLDER probabilities per role, not estimates for any real case. Roles are
+# mapped to parties by `impsolver init scenario --priors NAME --pro P --con P --other P`.
+schema_version: 1
+name: contested
+summary: Supporters nearly united; a sizeable minority of the other side is open to it, more so
+  at the House impeachment vote (H1). The numbers `impsolver init scenario` uses.
+roles:
+  pro: {"*": 0.90}
+  con: {"*": 0.30, H1: 0.40}
+  other: {"*": 0.85}
