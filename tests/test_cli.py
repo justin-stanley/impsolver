@@ -27,6 +27,13 @@ def test_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.strip() == f"impsolver {__version__}"
 
 
+def test_backtest_columns_align(capsys: pytest.CaptureFixture[str]) -> None:
+    rc, out, _ = run(capsys, "backtest")
+    rows = [ln for ln in out.splitlines() if ln.startswith("OK ")]
+    assert rc == 0 and any(" art judgment " in ln for ln in rows)
+    assert len({ln.index(" expected ") for ln in rows}) == 1
+
+
 def test_validate(capsys: pytest.CaptureFixture[str]) -> None:
     rc, out, _ = run(capsys, "validate", RULES, COMP, SCEN)
     assert rc == 0 and "scenario ok" in out

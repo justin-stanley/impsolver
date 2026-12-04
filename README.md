@@ -22,8 +22,8 @@ for it. impsolver reports:
 
 ```text
 $ impsolver backtest
-OK       clinton-1998   S2 art I    45-55      expected FAIL  got FAIL  short 22
-OK       trump-2021     S2 art I    57-43      expected FAIL  got FAIL  short 10
+OK       clinton-1998   S2 art I        45-55      expected FAIL  got FAIL  short 22
+OK       trump-2021     S2 art I        57-43      expected FAIL  got FAIL  short 10
 ...
 backtest: all match
 ```

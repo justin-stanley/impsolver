@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows
 - `impsolver --version` prints the installed version.
 
 ### Changed
+- `impsolver backtest` sizes the article column to the longest label, so the tally column lines
+  up when a label such as `judgment` appears.
 - Backtest notes say "did not reach S2" for an article with no S2 vote, and keep "ended at S2"
   for an S2 vote that failed.
 
