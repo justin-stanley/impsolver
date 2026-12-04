@@ -121,10 +121,8 @@ def party_priors_block(t: PriorTemplate, parties: dict[str, Role]) -> str:
     ]
     lines += [f"  {party}: {fmt_table(t.roles[parties[party]])}" for party in sorted(parties)]
     if is_uncertain(t):
-        lines.append(
-            f"uncertainty_draws: {UNCERTAINTY_DRAWS}           "
-            "# the priors are ranges: simulate reports a 5-95% interval"
-        )
+        draws = f"uncertainty_draws: {UNCERTAINTY_DRAWS}".ljust(34)
+        lines.append(draws + "# the priors are ranges: simulate reports a 5-95% interval")
     return "\n".join(lines) + "\n"
 
 

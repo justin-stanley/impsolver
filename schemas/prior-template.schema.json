@@ -1,0 +1,109 @@
+{
+  "$defs": {
+    "PriorBeta": {
+      "additionalProperties": false,
+      "description": "A probability with a Beta(a, b) distribution, given as ``{beta: [a, b]}``.",
+      "properties": {
+        "beta": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            }
+          ],
+          "title": "Beta",
+          "type": "array"
+        }
+      },
+      "required": [
+        "beta"
+      ],
+      "title": "PriorBeta",
+      "type": "object"
+    },
+    "PriorRange": {
+      "additionalProperties": false,
+      "description": "A probability known only to lie in [low, high]: uniform in the Monte Carlo outer loop.",
+      "properties": {
+        "low": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Low",
+          "type": "number"
+        },
+        "high": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "High",
+          "type": "number"
+        }
+      },
+      "required": [
+        "low",
+        "high"
+      ],
+      "title": "PriorRange",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Named starting probabilities per role and stage, expanded into a scenario's party_priors.\n\nRoles rather than parties keep every template symmetric: the user maps each role to the\nparties of their composition.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
+    },
+    "roles": {
+      "additionalProperties": {
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/PriorRange"
+            },
+            {
+              "$ref": "#/$defs/PriorBeta"
+            }
+          ]
+        },
+        "type": "object"
+      },
+      "propertyNames": {
+        "enum": [
+          "pro",
+          "con",
+          "other"
+        ]
+      },
+      "title": "Roles",
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema_version",
+    "name",
+    "summary",
+    "roles"
+  ],
+  "title": "PriorTemplate",
+  "type": "object"
+}

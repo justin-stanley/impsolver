@@ -44,3 +44,22 @@ Each value in `party_priors` and `overrides` is one of:
 ranges and Beta priors. How each command uses these forms is in
 [uncertain priors](../methodology/model.md#uncertain-priors). Member `p_pro` values in a
 composition are always numbers.
+
+## Prior templates
+
+A prior template (`schemas/prior-template.schema.json`) is a starting point for a scenario's
+`party_priors`. `impsolver init scenario --priors` accepts a built-in name or a path to one:
+
+```yaml
+schema_version: 1
+name: my-template
+summary: One line shown by `impsolver priors`.
+roles:
+  pro:   {"*": 0.90}            # the side expected to support the case
+  con:   {"*": 0.30, H1: 0.40}  # the side expected to oppose it
+  other: {"*": 0.85}            # everyone else
+```
+
+`roles` needs all three of `pro`, `con` and `other`. Each table has the same form as a
+`party_priors` entry: stage keys or `"*"`, and values that are numbers, ranges or Beta priors.
+Templates name roles, never parties or officials.

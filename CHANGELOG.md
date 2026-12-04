@@ -7,6 +7,15 @@ All notable changes are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- Prior templates: named starting probabilities for a scenario's `party_priors`, given per role
+  (`pro`, `con`, `other`) rather than per party. Five are built in: `party-line`,
+  `few-crossovers`, `contested`, `bipartisan` and `unknown`. `impsolver priors` lists them and
+  `impsolver priors NAME` shows one.
+- `impsolver init scenario --priors NAME --pro P --con P [--other P]` writes the template's
+  numbers into the scenario for the parties you map to each role; `--uncertain` widens each
+  number into a range and sets `uncertainty_draws`. Schema: `schemas/prior-template.schema.json`.
+
+### Added
 - `impsolver --version` prints the installed version.
 
 ### Changed
