@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from . import __version__
 from . import alignment as alignment_mod
 from . import roster as roster_mod
 from .backtest import run_backtest
@@ -692,6 +693,7 @@ def build_parser() -> argparse.ArgumentParser:
         "and estimates the odds of getting them.",
     )
     ap.add_argument("--format", choices=["text", "json"], default="text")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
 
     def add(

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from impsolver import __version__
 from impsolver.cli import main
 
 REPO = Path(__file__).resolve().parents[1]
@@ -17,6 +18,13 @@ def run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
     rc = main(list(args))
     out = capsys.readouterr()
     return rc, out.out, out.err
+
+
+def test_version(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as e:
+        main(["--version"])
+    assert e.value.code == 0
+    assert capsys.readouterr().out.strip() == f"impsolver {__version__}"
 
 
 def test_validate(capsys: pytest.CaptureFixture[str]) -> None:

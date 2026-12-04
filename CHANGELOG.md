@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `impsolver --version` prints the installed version.
+
 ## [0.5.0] - 2026-11-29
 
 The Senate plan is chosen by simulation: the top plans are scored as policies, with an optional
