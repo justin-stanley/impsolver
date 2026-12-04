@@ -407,10 +407,12 @@ def cmd_backtest(a: argparse.Namespace) -> int:
     rep = run_backtest([Path(f) for f in a.fixtures] or None)
 
     def text() -> str:
-        w = max((len(c.article) for c in rep.checks), default=0)
+        cw = max([14, *(len(c.case) for c in rep.checks)])  # 14 and 10 keep the usual layout
+        aw = max((len(c.article) for c in rep.checks), default=0)
+        tw = max([10, *(len(c.tally) for c in rep.checks)])
         out = [
-            f"{'OK' if c.ok else 'MISMATCH':8} {c.case:14} {c.stage} art {c.article:{w}} "
-            f"{c.tally:10} expected {c.expected:5} got {c.got:5} short {c.short}"
+            f"{'OK' if c.ok else 'MISMATCH':8} {c.case:{cw}} {c.stage} art {c.article:{aw}} "
+            f"{c.tally:{tw}} expected {c.expected:5} got {c.got:5} short {c.short}"
             for c in rep.checks
         ]
         out += rep.path_checks

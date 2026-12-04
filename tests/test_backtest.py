@@ -98,7 +98,10 @@ expected_ends_at: S2
 """
     rep = run_backtest([_write(tmp_path, votes)])
     assert rep.ok
-    assert rep.path_checks == ["mixed article I: path B did not reach S2", "mixed: ended at S2"]
+    assert rep.path_checks == [
+        "mixed article I: path B did not reach S2",
+        "mixed: did not reach S2",
+    ]
 
 
 def test_note_distinguishes_no_s2_vote_from_failed_s2_vote(tmp_path: Path) -> None:
