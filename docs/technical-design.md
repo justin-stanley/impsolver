@@ -51,7 +51,11 @@ S2 and ends at the first failed gate. S3 applies only when S2 passes.
 - Nixon 1989: S1 34-63 (dismissal rejected); S2 89-8 and 78-19 PASS, 57-40 FAIL, 8 short.
 - Porteous 2010: H2 412-0, 410-0, 416-0, 423-0; S2 96-0, 69-27, 88-8, 90-6 PASS; S3 94-2 PASS.
 
-Each article walks the path's required stages and ends at its first failed gate. Conviction on
+Each article walks the path's required stages and ends at its first failed gate. An article whose
+required stages all passed but that has no vote on the last one is reported as "did not reach
+<stage>" (for example "did not reach S2"); "ended at <stage>" means a vote at that stage was held
+and failed. The case line uses the same wording: it says "did not reach <stage>" when no article
+had a vote at the stage where the case ended. Conviction on
 any one article removes the official, so `expected_complete` is a case-level outcome: the case
 completes when at least one article passes S2. A case that did not complete ends at the furthest
 stage any article reached, and `expected_ends_at` names that stage. Votes on optional stages (S3)

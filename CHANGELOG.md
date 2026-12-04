@@ -6,6 +6,16 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `impsolver --version` prints the installed version.
+
+### Changed
+- `impsolver backtest` sizes the article column to the longest label, and widens the case and
+  tally columns for long values, so the columns line up when a label such as `judgment` or a
+  long case name appears.
+- Backtest notes say "did not reach S2" for an article with no S2 vote, and keep "ended at S2"
+  for an S2 vote that failed. The case line does the same when no article had an S2 vote.
+
 ## [0.5.0] - 2026-11-29
 
 The Senate plan is chosen by simulation: the top plans are scored as policies, with an optional

@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from . import __version__
 from . import alignment as alignment_mod
 from . import roster as roster_mod
 from .backtest import run_backtest
@@ -406,9 +407,12 @@ def cmd_backtest(a: argparse.Namespace) -> int:
     rep = run_backtest([Path(f) for f in a.fixtures] or None)
 
     def text() -> str:
+        cw = max([14, *(len(c.case) for c in rep.checks)])  # 14 and 10 keep the usual layout
+        aw = max((len(c.article) for c in rep.checks), default=0)
+        tw = max([10, *(len(c.tally) for c in rep.checks)])
         out = [
-            f"{'OK' if c.ok else 'MISMATCH':8} {c.case:14} {c.stage} art {c.article:4} "
-            f"{c.tally:10} expected {c.expected:5} got {c.got:5} short {c.short}"
+            f"{'OK' if c.ok else 'MISMATCH':8} {c.case:{cw}} {c.stage} art {c.article:{aw}} "
+            f"{c.tally:{tw}} expected {c.expected:5} got {c.got:5} short {c.short}"
             for c in rep.checks
         ]
         out += rep.path_checks
@@ -692,6 +696,7 @@ def build_parser() -> argparse.ArgumentParser:
         "and estimates the odds of getting them.",
     )
     ap.add_argument("--format", choices=["text", "json"], default="text")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
 
     def add(

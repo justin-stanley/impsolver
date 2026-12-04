@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from impsolver import __version__
 from impsolver.cli import main
 
 REPO = Path(__file__).resolve().parents[1]
@@ -17,6 +18,40 @@ def run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
     rc = main(list(args))
     out = capsys.readouterr()
     return rc, out.out, out.err
+
+
+def test_version(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as e:
+        main(["--version"])
+    assert e.value.code == 0
+    assert capsys.readouterr().out.strip() == f"impsolver {__version__}"
+
+
+def _check_rows(out: str) -> list[str]:
+    return [ln for ln in out.splitlines() if " art " in ln and " expected " in ln]
+
+
+def test_backtest_columns_align(capsys: pytest.CaptureFixture[str]) -> None:
+    rc, out, _ = run(capsys, "backtest")
+    rows = _check_rows(out)
+    assert rc == 0 and len(rows) == 85 and any(" art judgment " in ln for ln in rows)
+    assert len({ln.index(" expected ") for ln in rows}) == 1
+
+
+def test_backtest_columns_align_with_long_case_and_mismatch(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    builtin = REPO / "src" / "impsolver" / "data" / "fixtures" / "trump-2021.yaml"
+    long = tmp_path / "long.yaml"
+    long.write_text(
+        builtin.read_text()
+        .replace("case: trump-2021", "case: trump-second-trial-2021")
+        .replace("expected: FAIL, expected_short: 10", "expected: PASS")
+    )
+    rc, out, _ = run(capsys, "backtest", str(builtin), str(long))
+    rows = _check_rows(out)
+    assert rc == 1 and any(ln.startswith("MISMATCH ") for ln in rows) and len(rows) == 4
+    assert len({ln.index(" expected ") for ln in rows}) == 1
 
 
 def test_validate(capsys: pytest.CaptureFixture[str]) -> None:

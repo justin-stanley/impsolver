@@ -1,5 +1,5 @@
 ```text
-usage: impsolver [-h] [--format {text,json}]
+usage: impsolver [-h] [--format {text,json}] [--version]
                  {validate,init,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,schema,roster,align}
                  ...
 
@@ -27,6 +27,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --format {text,json}
+  --version             show program's version number and exit
 ```
 
 ### `impsolver validate`
