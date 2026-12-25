@@ -1,0 +1,9 @@
+# Prior template: PLACEHOLDER probabilities per role, not estimates for any real case. Roles are
+# mapped to parties by `impsolver init scenario --priors NAME --pro P --con P --other P`.
+schema_version: 1
+name: unknown
+summary: Wide ranges instead of single numbers, for exploring with uncertainty_draws.
+roles:
+  pro: {"*": {low: 0.50, high: 0.95}}
+  con: {"*": {low: 0.05, high: 0.50}}
+  other: {"*": {low: 0.30, high: 0.90}}

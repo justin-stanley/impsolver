@@ -1,0 +1,9 @@
+# Prior template: PLACEHOLDER probabilities per role, not estimates for any real case. Roles are
+# mapped to parties by `impsolver init scenario --priors NAME --pro P --con P --other P`.
+schema_version: 1
+name: few-crossovers
+summary: A handful of members cross; both sides are otherwise united.
+roles:
+  pro: {"*": 0.95}
+  con: {"*": 0.08}
+  other: {"*": 0.88}

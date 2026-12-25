@@ -41,6 +41,7 @@ from .model import (
     CrossoverFixture,
     Fixture,
     Portfolio,
+    PriorTemplate,
     RuleSet,
     Scenario,
 )
@@ -58,6 +59,16 @@ from .portfolio import load as load_portfolio_inputs
 from .portfolio import solve as solve_portfolio
 from .prepare import Prepared
 from .prepare import prepare as _prepare_raw
+from .prior_templates import (
+    PriorTemplateError,
+    assign_roles,
+    builtin_names,
+    load_prior_template,
+    render_list,
+    render_template,
+    scenario_text,
+    uncertain,
+)
 from .priors import PriorError
 from .report import render as render_report
 from .report import render_comparison
@@ -258,6 +269,16 @@ def cmd_validate(a: argparse.Namespace) -> int:
 
 def cmd_init(a: argparse.Namespace) -> int:
     text = TEMPLATES[a.kind]
+    roles_given = bool(a.pro or a.con or a.other)
+    if a.priors is None and (roles_given or a.uncertain):
+        raise CliError("--pro, --con, --other and --uncertain need --priors NAME")
+    if a.priors is not None:
+        if a.kind != "scenario":
+            raise CliError("--priors applies only to init scenario")
+        t = load_prior_template(a.priors)
+        text = scenario_text(
+            uncertain(t) if a.uncertain else t, assign_roles(a.pro, a.con, a.other)
+        )
     if a.out is None:
         sys.stdout.write(text)
         return 0
@@ -267,6 +288,21 @@ def cmd_init(a: argparse.Namespace) -> int:
     out.write_text(text, encoding="utf-8")
     hint = f"; it expects {DEFAULT_NAMES[NEEDS[a.kind]]} next to it" if a.kind in NEEDS else ""
     print(f"wrote {a.kind} template to {out}{hint}", file=sys.stderr)
+    return 0
+
+
+def cmd_priors(a: argparse.Namespace) -> int:
+    if a.name is None:
+        if a.uncertain:
+            raise CliError("--uncertain needs a template NAME")
+        if a.format == "json":
+            _emit(a, [load_prior_template(n).model_dump(mode="json") for n in builtin_names()], str)
+        else:
+            print(render_list())
+        return 0
+    t = load_prior_template(a.name)
+    t = uncertain(t) if a.uncertain else t
+    _emit(a, t, lambda: render_template(t))
     return 0
 
 
@@ -672,6 +708,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "crossovers": CrossoverFixture,
     "portfolio": Portfolio,
     "report": PortfolioResult,
+    "prior-template": PriorTemplate,
 }
 
 
@@ -732,6 +769,36 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("kind", choices=sorted(TEMPLATES))
     p.add_argument("--out", metavar="FILE", help="write here instead of standard output")
     p.add_argument("--force", action="store_true", help="overwrite an existing --out file")
+    p.add_argument(
+        "--priors",
+        metavar="NAME",
+        help="scenario only: fill party_priors from a prior template (see `impsolver priors`)",
+    )
+    for role, what in (
+        ("pro", "the party or parties expected to support the case"),
+        ("con", "the party or parties expected to oppose it"),
+        ("other", "any other party in the composition"),
+    ):
+        p.add_argument(
+            f"--{role}", action="append", default=[], metavar="PARTY", help=f"with --priors: {what}"
+        )
+    p.add_argument(
+        "--uncertain",
+        action="store_true",
+        help="with --priors: widen each number p into the range p +/- 0.1",
+    )
+
+    p = add(
+        "priors",
+        cmd_priors,
+        help="list or show the prior templates (starting probabilities per role)",
+        description="Prior templates give P(member votes PRO) for the roles pro, con and other. "
+        "With no NAME, list them. Use one with `impsolver init scenario --priors NAME`.",
+    )
+    p.add_argument("name", nargs="?", help="a built-in template name, or a path to a YAML file")
+    p.add_argument(
+        "--uncertain", action="store_true", help="show each number p widened to p +/- 0.1"
+    )
 
     p = add("evaluate", cmd_evaluate, help="deterministic bounds per gate")
     p.add_argument("scenario")
@@ -903,6 +970,7 @@ ERRORS = (
     PortfolioError,
     CompareError,
     CliError,
+    PriorTemplateError,
     ValueError,
     KeyError,
     OSError,

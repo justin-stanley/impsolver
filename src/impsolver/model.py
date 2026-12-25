@@ -233,6 +233,29 @@ class PriorBeta(Strict):
 PriorValue = Prob | PriorRange | PriorBeta
 
 
+Role = Literal["pro", "con", "other"]
+
+
+class PriorTemplate(Strict):
+    """Named starting probabilities per role and stage, expanded into a scenario's party_priors.
+
+    Roles rather than parties keep every template symmetric: the user maps each role to the
+    parties of their composition.
+    """
+
+    schema_version: Literal[1]
+    name: str
+    summary: str
+    roles: dict[Role, dict[str, PriorValue]]
+
+    @model_validator(mode="after")
+    def _all_roles(self) -> PriorTemplate:
+        missing = [r for r in ("pro", "con", "other") if r not in self.roles]
+        if missing:
+            raise ValueError(f"prior template {self.name!r} is missing {', '.join(missing)}")
+        return self
+
+
 class DefectionPrior(Strict):
     beta: float = 1.0
     pseudo_votes: float = Field(default=20.0, gt=0)

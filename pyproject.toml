@@ -45,7 +45,7 @@ impsolver = "impsolver.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-impsolver = ["py.typed", "data/rules/*.yaml", "data/fixtures/*.yaml", "data/fixtures/members/*.yaml"]
+impsolver = ["py.typed", "data/rules/*.yaml", "data/fixtures/*.yaml", "data/fixtures/members/*.yaml", "data/prior_templates/*.yaml"]
 
 [tool.ruff]
 line-length = 100

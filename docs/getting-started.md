@@ -79,6 +79,33 @@ file unless you pass `--force`. The composition template uses placeholder party 
 real Congress: take current figures from the House Clerk and senate.gov, or build a roster with
 `impsolver roster`.
 
+### Probabilities from a prior template
+
+The hardest part of a scenario to fill in is `party_priors`: the probability that each party's
+members vote for the case at each stage. A prior template is a named starting point. It gives
+probabilities for three roles: `pro` (the side expected to support the case), `con` (the side
+expected to oppose it) and `other`. You say which party plays which role, so every template works
+the same way for any party.
+
+--8<-- "examples/generated/priors.md"
+
+`impsolver priors NAME` shows one template's numbers. Use one when you write the scenario:
+
+```bash
+impsolver init scenario --priors contested --pro D --con R --other I --out scenario.yaml
+```
+
+The template's numbers are written into the scenario as plain `party_priors`, with a comment
+naming the template, so the file stands on its own and you edit it like any other. Give several
+parties as `--pro D,I` or by repeating the option. Every party in the composition needs a role,
+or `simulate` stops with "no probability for member". `--uncertain` widens each single number p
+into the range p - 0.1 to p + 0.1 and sets `uncertainty_draws`, so `simulate` reports an
+interval over the priors; the `unknown` template is written as ranges already. `--priors` also
+accepts a path to your own template file; the format is in the
+[file-format reference](reference/file-formats.md#prior-templates).
+
+Every template's numbers are placeholders, not estimates for any real case.
+
 ## Validate a portfolio
 
 ```bash

@@ -1,15 +1,16 @@
 ```text
 usage: impsolver [-h] [--format {text,json}] [--version]
-                 {validate,init,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,schema,roster,align}
+                 {validate,init,priors,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,schema,roster,align}
                  ...
 
 Counts the votes needed to impeach and remove a U.S. official, and estimates the odds of getting
 them.
 
 positional arguments:
-  {validate,init,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,schema,roster,align}
+  {validate,init,priors,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,schema,roster,align}
     validate            validate rules, composition, scenario and portfolio files
     init                write a commented starter file (placeholder officials only)
+    priors              list or show the prior templates (starting probabilities per role)
     evaluate            deterministic bounds per gate
     flips               minimal changes for the gates to pass
     simulate            copula Monte Carlo
@@ -52,7 +53,8 @@ options:
 ### `impsolver init`
 
 ```text
-usage: impsolver init [-h] [--format {text,json}] [--out FILE] [--force]
+usage: impsolver init [-h] [--format {text,json}] [--out FILE] [--force] [--priors NAME]
+                      [--pro PARTY] [--con PARTY] [--other PARTY] [--uncertain]
                       {composition,portfolio,scenario}
 
 Write a commented template that validates. composition.yaml, scenario.yaml and portfolio.yaml in
@@ -66,6 +68,29 @@ options:
   --format {text,json}
   --out FILE            write here instead of standard output
   --force               overwrite an existing --out file
+  --priors NAME         scenario only: fill party_priors from a prior template (see `impsolver
+                        priors`)
+  --pro PARTY           with --priors: the party or parties expected to support the case
+  --con PARTY           with --priors: the party or parties expected to oppose it
+  --other PARTY         with --priors: any other party in the composition
+  --uncertain           with --priors: widen each number p into the range p +/- 0.1
+```
+
+### `impsolver priors`
+
+```text
+usage: impsolver priors [-h] [--format {text,json}] [--uncertain] [name]
+
+Prior templates give P(member votes PRO) for the roles pro, con and other. With no NAME, list
+them. Use one with `impsolver init scenario --priors NAME`.
+
+positional arguments:
+  name                  a built-in template name, or a path to a YAML file
+
+options:
+  -h, --help            show this help message and exit
+  --format {text,json}
+  --uncertain           show each number p widened to p +/- 0.1
 ```
 
 ### `impsolver evaluate`
