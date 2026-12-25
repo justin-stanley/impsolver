@@ -14,8 +14,6 @@ All notable changes are listed here. The format follows
 - `impsolver init scenario --priors NAME --pro P --con P [--other P]` writes the template's
   numbers into the scenario for the parties you map to each role; `--uncertain` widens each
   number into a range and sets `uncertainty_draws`. Schema: `schemas/prior-template.schema.json`.
-
-### Added
 - `impsolver --version` prints the installed version.
 
 ### Changed
