@@ -79,7 +79,8 @@ def loadings_for(
     for m in members:
         v = by_id.get(m.id) or ab.bloc_mean_loadings.get(m.bloc) or [0.0] * ab.k
         rows.append(v)
-    return weight * np.asarray(rows, dtype=float)
+    out: FloatArr = weight * np.asarray(rows, dtype=float)
+    return out
 
 
 def bloc_signs(p: FloatArr, bloc_idx: npt.NDArray[np.int64], n_blocs: int) -> FloatArr:
