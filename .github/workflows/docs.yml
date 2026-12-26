@@ -29,8 +29,8 @@ jobs:
       - name: Build the count page from the shipped roster
         run: |
           mkdir -p docs/count
-          uv run impsolver whip page compositions/us-119.yaml --out docs/count/index.html \
-            --source "Roster derived from Voteview (Lewis et al. 2026, https://voteview.com/)."
+          uv run impsolver whip page compositions/us-120.yaml --out docs/count/index.html \
+            --source "Members-elect of the 120th Congress. House: Clerk of the House, unofficial list, December 17, 2026. Senate: members-elect as of December 10, 2026, to be checked against senate.gov once sworn in. Changes since then are not included."
       - name: Run the worked examples so their numbers cannot go stale
         run: uv run python docs/examples/run_examples.py --check
       - run: uv run mkdocs build --strict

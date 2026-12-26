@@ -16,8 +16,8 @@ demo:
 
 count:
 	mkdir -p docs/count
-	uv run impsolver whip page compositions/us-119.yaml --out docs/count/index.html --force \
-		--source "Roster derived from Voteview (Lewis et al. 2026, https://voteview.com/)."
+	uv run impsolver whip page compositions/us-120.yaml --out docs/count/index.html --force \
+		--source "Members-elect of the 120th Congress. House: Clerk of the House, unofficial list, December 17, 2026. Senate: members-elect as of December 10, 2026, to be checked against senate.gov once sworn in. Changes since then are not included."
 
 docs: demo count
 	uv run python docs/examples/run_examples.py --check

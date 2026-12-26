@@ -112,7 +112,10 @@ Rosters and alignment come from Voteview. Cite it when you use or rebuild these 
 
 The `us-119` roster matches the House Press Gallery and senate.gov counts on 2026-11-27: House
 217 R, 214 D, 1 I, 3 vacant; Senate 53 R, 45 D, 2 I. Rosters go stale; check current sources
-first. [DATA.md](DATA.md) lists each derived file, its sources, the 2 corrections applied, and
+first.
+
+The `us-120` roster lists the members-elect of the Congress that starts on January 3, 2027: House
+260 D, 175 R; Senate 54 D, 2 I, 44 R. It is provisional until they are sworn in. [DATA.md](DATA.md) lists each derived file, its sources, the 2 corrections applied, and
 the commands to rebuild it. Each historical fixture cites the House Clerk or Senate page it was
 checked against.
 

@@ -76,8 +76,8 @@ If you already track where members stand, you need no probabilities. Write a bla
 the `position` column in any spreadsheet program, save it as CSV and count it:
 
 ```bash
-impsolver whip new compositions/us-119.yaml --chamber senate --out senate.csv
-impsolver whip count senate.csv --composition compositions/us-119.yaml --gate S2
+impsolver whip new compositions/us-120.yaml --chamber senate --out senate.csv
+impsolver whip count senate.csv --composition compositions/us-120.yaml --gate S2
 ```
 
 Positions are `yes`, `lean yes`, `undecided`, `lean no`, `no`, `present`, `absent`, `seat vacant` or blank. They
