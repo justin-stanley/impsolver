@@ -28,3 +28,9 @@ def test_us120_counts_and_seats() -> None:
     assert Counter(m.party for m in senate.roster) == {"D": 54, "R": 44, "I": 2}
     assert set(Counter(m.state for m in senate.roster).values()) == {2}
     assert Counter(m.bloc for m in senate.roster) == {"D": 56, "R": 44}
+
+
+def test_shipped_rosters_have_no_trailing_spaces() -> None:
+    for name in ("us-119", "us-120"):
+        text = (REPO / "compositions" / f"{name}.yaml").read_text(encoding="utf-8")
+        assert not [ln for ln in text.split("\n") if ln != ln.rstrip()], name

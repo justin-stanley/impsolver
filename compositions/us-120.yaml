@@ -859,7 +859,7 @@ bodies:
       party: D
       state: IL
       district: 4
-      notes: new member; placeholder id until a bioguide id is assigned; same surname and state as GARCÍA, Jesús 
+      notes: new member; placeholder id until a bioguide id is assigned; same surname and state as GARCÍA, Jesús
         (G000586) but a different given name; not matched (add bioguide_id if it is the same person)
     - id: Q000023
       name: QUIGLEY, Mike
@@ -2153,7 +2153,7 @@ bodies:
       party: R
       state: TX
       district: 22
-      notes: new member; placeholder id until a bioguide id is assigned; same surname and state as NEHLS, Troy E. 
+      notes: new member; placeholder id until a bioguide id is assigned; same surname and state as NEHLS, Troy E.
         (N000026) but a different given name; not matched (add bioguide_id if it is the same person)
     - id: new:TX-23
       name: PADILLA STOUT, Katy
