@@ -295,6 +295,14 @@
       "title": "Present Votes",
       "type": "object"
     },
+    "absent": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Absent",
+      "type": "array"
+    },
     "alignment": {
       "anyOf": [
         {

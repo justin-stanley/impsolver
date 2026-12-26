@@ -70,6 +70,10 @@ def check_references(rules: RuleSet, comp: Composition, scenario: Scenario) -> l
         for mid in sorted(set(scenario.present_votes) - ids)
     ]
     warnings += [
+        f"absent names {mid}, who is no member of composition {comp.name}"
+        for mid in sorted(set(scenario.absent) - ids)
+    ]
+    warnings += [
         f"party_priors bloc {b} matches no member of composition {comp.name}"
         for b in sorted(set(scenario.party_priors) - blocs)
     ]
@@ -209,6 +213,25 @@ def apply_member_priors(
     return comp, 0
 
 
+def mark_absent(comp: Composition, ids: list[str]) -> Composition:
+    """The composition with the named members absent (a scenario's ``absent`` list)."""
+    if not ids:
+        return comp
+    away = set(ids)
+    bodies = {
+        ch: b.model_copy(
+            update={
+                "members": [
+                    m.model_copy(update={"attendance": "absent"}) if m.id in away else m
+                    for m in b.roster
+                ]
+            }
+        )
+        for ch, b in comp.bodies.items()
+    }
+    return comp.model_copy(update={"bodies": bodies})
+
+
 def prepare_objects(
     rules: RuleSet,
     comp: Composition,
@@ -217,6 +240,7 @@ def prepare_objects(
     source: str = "<memory>",
 ) -> Prepared:
     warnings = check_references(rules, comp, scenario)
+    comp = mark_absent(comp, scenario.absent)
     input_comp = comp
     if scenario.defection_prior is not None and alignment is None:
         raise ValueError("defection_prior needs an alignment")

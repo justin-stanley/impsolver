@@ -1,13 +1,13 @@
 ```text
 usage: impsolver [-h] [--format {text,json}] [--version]
-                 {validate,init,priors,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,schema,roster,align}
+                 {validate,init,priors,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,whip,schema,roster,align}
                  ...
 
 Counts the votes needed to impeach and remove a U.S. official, and estimates the odds of getting
 them.
 
 positional arguments:
-  {validate,init,priors,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,schema,roster,align}
+  {validate,init,priors,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,whip,schema,roster,align}
     validate            validate rules, composition, scenario and portfolio files
     init                write a commented starter file (placeholder officials only)
     priors              list or show the prior templates (starting probabilities per role)
@@ -21,6 +21,7 @@ positional arguments:
     portfolio           schedule a portfolio of candidates
     calibrate           check alignment against known crossovers
     score               score crossing predictions on crossover fixtures over a grid of settings
+    whip                write, count and use whip sheets (a spreadsheet of where members stand)
     schema              write JSON schemas
     roster              build a composition from Voteview or certified results (see roster --help)
     align               fit alignment loadings from Voteview (see align --help)
@@ -299,6 +300,25 @@ options:
   --seed SEED
   --top TOP             conditional settings to list
   --marginal-only       skip the conditional (rho, weight, kappa) grid
+```
+
+### `impsolver whip`
+
+```text
+usage: impsolver whip [-h] {new,count,apply} ...
+
+A whip sheet is a CSV file with one row per member and a position: yes, lean yes, undecided, lean
+no, no, present, absent, or blank. A position is about the case: yes means the member votes to
+move it forward, which is nay on a motion to table or dismiss.
+
+positional arguments:
+  {new,count,apply}
+    new              write a blank sheet with every member of one chamber
+    count            count a sheet at one gate and show the shortfall
+    apply            put a sheet's positions into a scenario
+
+options:
+  -h, --help         show this help message and exit
 ```
 
 ### `impsolver schema`

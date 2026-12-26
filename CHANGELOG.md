@@ -7,6 +7,11 @@ All notable changes are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- Whip sheets: `impsolver whip new` writes a CSV with every member of a chamber, `whip count`
+  reads the positions (yes, lean yes, undecided, lean no, no, present, absent) and shows the
+  shortfall at a gate, and `whip apply` puts them into a scenario. Sheets without member ids are
+  matched by seat and surname.
+- `absent` in a scenario: member ids absent from every vote, on top of the roster's absences.
 - `present_votes` in a scenario: members who answer "present" at the gates you name. They count
   toward the quorum and two-thirds of those present but on neither side, in `evaluate`, `flips`,
   `simulate`, portfolios and the planning page. Results are unchanged when it is not used.
