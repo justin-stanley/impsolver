@@ -128,6 +128,7 @@ class _ChamberData:
     base: npt.NDArray[np.bool_]  # [gate, member], baseline PRO
     seats: int
     vacancies: int
+    answers: npt.NDArray[np.bool_]  # [gate, member], answering "present"
     tie: str = "none"
 
 
@@ -142,28 +143,33 @@ def _chamber_data(prep: Prepared, article: str, stages: list[Stage]) -> list[_Ch
         mask = prep.present_mask(chamber)
         members = [m for m, k in zip(body.roster, mask, strict=True) if k]
         p = np.vstack([prep.probs(chamber, s.id, article)[mask] for s in sts])
+        answers = np.vstack([prep.answers_present_mask(chamber, s.id)[mask] for s in sts])
         out.append(
             _ChamberData(
                 chamber,
                 sts,
                 members,
                 p,
-                p >= hi,
+                (p >= hi) & ~answers,
                 body.seats,
                 body.vacancies,
+                answers,
                 prep.scenario.senate_tie_break,
             )
         )
     return out
 
 
-def _wins(st: Stage, pro: int, voting: int, absent_extra: int, d: _ChamberData) -> bool:
+def _wins(st: Stage, g: int, pro: int, d: _ChamberData) -> bool:
+    """Whether ``pro`` PRO votes carry gate ``g`` of ``d`` with nobody else absent."""
     base = membership_base(st.rule, d.seats, d.vacancies)
-    n = voting - absent_extra
-    sworn = d.seats - d.vacancies
-    return bool(has_quorum(n, sworn)) and bool(
-        pro_wins(st.rule, st.pass_direction, pro, n - pro, 0, base, tie_mode(st, d.tie))  # type: ignore[arg-type]
-    )
+    n = len(d.members)
+    answer = int(d.answers[g].sum())
+    if not has_quorum(n, d.seats - d.vacancies):
+        return False
+    tie = tie_mode(st, d.tie)  # type: ignore[arg-type]
+    con = n - answer - pro
+    return bool(pro_wins(st.rule, st.pass_direction, pro, con, answer, base, tie))
 
 
 def _target_stages(prep: Prepared, path_name: str | None, gate: str | None) -> list[Stage]:
@@ -230,9 +236,7 @@ def find_flips(
         raise FlipError(f"constraint: unknown bloc(s) {names} in the gates solved")
 
     already = all(
-        _wins(st, int(d.base[g].sum()), len(d.members), 0, d)
-        for d in data
-        for g, st in enumerate(d.stages)
+        _wins(st, g, int(d.base[g].sum()), d) for d in data for g, st in enumerate(d.stages)
     )
     if already:
         return FlipResult(
@@ -258,14 +262,16 @@ def _greedy(
         flipped: set[int] = set()
         for g, st in enumerate(d.stages):
             while True:
-                pro = int(d.base[g].sum()) + sum(1 for i in flipped if not d.base[g, i])
-                if _wins(st, pro, len(d.members), 0, d):
+                pro = int(d.base[g].sum()) + sum(
+                    1 for i in flipped if not d.base[g, i] and not d.answers[g, i]
+                )
+                if _wins(st, g, pro, d):
                     break
                 best: int | None = None
                 for i in np.argsort(1.0 - d.p[g], kind="stable"):
                     i = int(i)
                     m = d.members[i]
-                    if d.base[g, i] or i in flipped or m.id in excl:
+                    if d.base[g, i] or d.answers[g, i] or i in flipped or m.id in excl:
                         continue
                     if _capped(caps, used, d.chamber, m.bloc):
                         continue
@@ -294,7 +300,11 @@ def _greedy(
                     bloc=m.bloc,
                     p=float(d.p[:, i].min()),
                     action="flip",
-                    gates=[st.id for g, st in enumerate(d.stages) if not d.base[g, i]],
+                    gates=[
+                        st.id
+                        for g, st in enumerate(d.stages)
+                        if not d.base[g, i] and not d.answers[g, i]
+                    ],
                 )
             )
     return FlipResult(
@@ -342,7 +352,7 @@ def _ilp(
             xg: dict[int, pulp.LpVariable] = {}
             y: pulp.LpVariable | None = None
             a: pulp.LpVariable | None = None
-            needs = [g for g in range(n_g) if not d.base[g, i]]
+            needs = [g for g in range(n_g) if not d.base[g, i] and not d.answers[g, i]]
             if needs and not frozen:
                 if per_gate:
                     y = _binary(prob, f"y_{ci}_{i}")
@@ -378,7 +388,9 @@ def _ilp(
         prob += n_m - n_absent >= sworn // 2 + 1
         for g, st in enumerate(d.stages):
             pro = pulp.lpSum(pro_terms[g])
-            voting = n_m - n_absent
+            answer = int(d.answers[g].sum())
+            in_chamber = n_m - n_absent
+            voting = in_chamber - answer
             rule = st.rule
             if rule.kind == "majority_of_votes_cast":
                 tie = tie_mode(st, d.tie)  # type: ignore[arg-type]
@@ -387,7 +399,8 @@ def _ilp(
             elif st.pass_direction != "pass":
                 raise FlipError(f"ILP does not support fail-direction fraction gate {st.id}")
             elif rule.kind == "fraction_of_present":
-                prob += rule.q * pro >= rule.p * voting
+                counted = in_chamber if rule.present_in_denominator else voting
+                prob += rule.q * pro >= rule.p * counted
             else:
                 prob += rule.q * pro >= rule.p * membership_base(rule, d.seats, d.vacancies)
     for key, terms in bloc_terms.items():

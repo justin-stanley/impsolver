@@ -284,6 +284,17 @@
       "title": "Committee Reports",
       "type": "boolean"
     },
+    "present_votes": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "default": {},
+      "title": "Present Votes",
+      "type": "object"
+    },
     "alignment": {
       "anyOf": [
         {

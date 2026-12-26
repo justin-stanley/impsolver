@@ -127,6 +127,9 @@ in order:
    could have cast, contested or not);
 3. the scenario's `absence_rate` (default 0).
 
+Members listed in `present_votes` answer "present" at the gates named there in every draw (unless
+they are drawn absent); see [the gates](gates.md).
+
 One attendance draw covers every gate in a chamber. An absent member drops out of the votes cast,
 out of the two-thirds-of-present denominator at S2 and out of the quorum count, so absences on the
 CON side lower the conviction threshold and enough absences can deny a quorum. Absences use their

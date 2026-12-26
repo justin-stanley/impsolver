@@ -34,23 +34,25 @@ details.alt{margin:6px 0}details.alt>summary{cursor:pointer}
 @media print{.whatif,.wifbar{display:none!important}}
 """
 
-# The arithmetic below mirrors thresholds.motion_carries, pro_wins and required_pro, with nobody
-# answering "present". tests/test_views_whatif.py checks the two agree.
+# The arithmetic below mirrors thresholds.motion_carries, pro_wins and required_pro, with
+# ``ans`` members answering "present". tests/test_views_whatif.py checks the two agree.
 WHATIF_MATH = """
-function carries(r,yea,nay,base){if(r.kind==='majority_of_votes_cast')return yea>nay;
-if(r.kind==='fraction_of_present')return r.q*yea>=r.p*(yea+nay);return r.q*yea>=r.p*base;}
-function wins(r,pro,con,base){var out=r.direction==='pass'?carries(r,pro,con,base):
-!carries(r,con,pro,base);if(r.tie_break==='none'||r.kind!=='majority_of_votes_cast')return out;
+function seen(r,ans){return r.present_in_denominator===false?0:(ans||0);}
+function carries(r,yea,nay,base,ans){if(r.kind==='majority_of_votes_cast')return yea>nay;
+if(r.kind==='fraction_of_present')return r.q*yea>=r.p*(yea+nay+
+seen(r,ans));return r.q*yea>=r.p*base;}
+function wins(r,pro,con,base,ans){var out=r.direction==='pass'?carries(r,pro,con,base,ans):
+!carries(r,con,pro,base,ans);if(r.tie_break==='none'||r.kind!=='majority_of_votes_cast')return out;
 return pro===con?r.tie_break==='pro':out;}
-function need(r,voting,base){if(r.direction==='pass'&&r.tie_break==='none'){
+function need(r,voting,base,ans){if(r.direction==='pass'&&r.tie_break==='none'){
 if(r.kind==='majority_of_votes_cast')return Math.floor(voting/2)+1;
-if(r.kind==='fraction_of_present')return Math.ceil(r.p*voting/r.q);
+if(r.kind==='fraction_of_present')return Math.ceil(r.p*(voting+seen(r,ans))/r.q);
 return Math.ceil(r.p*base/r.q);}
-for(var k=0;k<=voting;k++){if(wins(r,k,voting-k,base))return k;}
+for(var k=0;k<=voting;k++){if(wins(r,k,voting-k,base,ans))return k;}
 return voting+1;}
 function tally(g,blocs,lo,hi,recut){var t={};for(var i=0;i<g.cls.length;i++){var c=g.cls[i];
-if(recut&&c!=='A')c=g.p[i]>=hi?'P':g.p[i]<=lo?'C':'U';var b=blocs[i];
-if(!t[b])t[b]={P:0,U:0,C:0,A:0};t[b][c]++;}return t;}
+if(recut&&c!=='A'&&c!=='N')c=g.p[i]>=hi?'P':g.p[i]<=lo?'C':'U';var b=blocs[i];
+if(!t[b])t[b]={P:0,U:0,C:0,A:0,N:0};t[b][c]++;}return t;}
 function sum(t,k){var n=0;for(var b in t)n+=t[b][k];return n;}
 function gap(n,line){return n>=line?'reaches the line':'is '+(line-n)+' short of the line';}
 function compute(g,blocs,q){var notes=[],recut=q.lo!==q.lo0||q.hi!==q.hi0;
@@ -62,7 +64,8 @@ notes.push('Only '+a+' such members in '+q.absb+'; using '+a+'.');}row[q.absc]-=
 var f=Math.max(0,q.flipn|0);row=t[q.flipb];if(row&&f>0){if(f>row.U){f=row.U;
 notes.push('Only '+f+' uncertain members in '+q.flipb+'; using '+f+'.');}row.U-=f;row.P+=f;}
 var P=sum(t,'P'),U=sum(t,'U'),C=sum(t,'C'),voting=P+U+C;
-return {changed:recut||a>0||f>0,voting:voting,need:need(g.rule,voting,g.base),P:P,U:U,C:C,
+return {changed:recut||a>0||f>0,voting:voting,
+need:need(g.rule,voting,g.base,sum(t,'N')),P:P,U:U,C:C,
 P0:sum(base,'P'),U0:sum(base,'U'),C0:sum(base,'C'),notes:notes};}
 """
 
@@ -76,7 +79,8 @@ function all(s,r){return Array.prototype.slice.call((r||d).querySelectorAll(s));
     + """
 function was(now,then){return now===then?now+' (unchanged)':now+' (was '+then+')';}
 function text(g,r){if(!r.changed)return (r.notes.join(' ')+' No change is being tried.').trim();
-return 'With this change '+was(r.voting,g.present)+' members vote and PRO needs '+
+return 'With this change '+was(r.voting,g.present-(g.answer_present||0))+
+' members vote and PRO needs '+
 was(r.need,g.required)+'. Counted PRO '+was(r.P,r.P0)+', uncertain '+was(r.U,r.U0)+
 ', counted CON '+was(r.C,r.C0)+'. Counted PRO alone '+gap(r.P,r.need)+
 '. With every uncertain member counted as PRO, '+(r.P+r.U)+' '+gap(r.P+r.U,r.need)+'. '+
@@ -122,6 +126,7 @@ def gate_whatif(
     """A form that redoes one gate's counted arithmetic in the browser."""
     blocs = "".join(f"<option>{e(b.bloc)}</option>" for b in g.blocs)
     lo, hi = cutoffs
+    voting = g.present - g.answer_present
     off = " disabled" if uncertain else ""
     cut_note = (
         "<p class=note>The cutoffs are fixed here: this scenario supplies ranges for some "
@@ -136,13 +141,13 @@ def gate_whatif(
         "the simulated figures stay as they are. To keep a change, edit the scenario file "
         "(attendance, shifts or cutoffs) and run the command again.</p>"
         '<div class="wifrow"><label>More members absent '
-        f'<input type="number" data-k="absn" min="0" max="{g.present}" value="0"></label>'
+        f'<input type="number" data-k="absn" min="0" max="{voting}" value="0"></label>'
         f'<label>from bloc <select data-k="absb">{blocs}</select></label>'
         '<label>among the <select data-k="absc"><option value="U">uncertain</option>'
         '<option value="P">counted PRO</option><option value="C">counted CON</option></select>'
         "</label></div>"
         '<div class="wifrow"><label>Count uncertain members as PRO '
-        f'<input type="number" data-k="flipn" min="0" max="{g.present}" value="0"></label>'
+        f'<input type="number" data-k="flipn" min="0" max="{voting}" value="0"></label>'
         f'<label>from bloc <select data-k="flipb">{blocs}</select></label></div>'
         '<div class="wifrow"><label>Counted CON at or below p '
         f'<input type="number" data-k="lo" min="0" max="1" step="0.01" value="{lo:g}"{off}>'

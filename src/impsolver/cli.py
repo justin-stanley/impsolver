@@ -121,6 +121,7 @@ def render_evaluation(e: Evaluation) -> str:
             out.append(
                 f"  {g.stage:5} {g.label[:34]:34} {g.pro_min:>7} {g.pro_max:>7} "
                 f"{g.required:>5} {g.verdict}"
+                + (f" ({g.answer_present} answer present)" if g.answer_present else "")
                 + (f" (presiding: {g.presiding_officer})" if g.presiding_officer else "")
             )
         if a.controlling_coalition:

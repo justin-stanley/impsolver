@@ -40,6 +40,7 @@ class DeterministicGate(BaseModel):
     pro_max: int
     uncertain: int
     absent: int
+    answer_present: int = 0  # in the chamber, but voting neither yea nor nay
     required: int
     verdict: Verdict
     short_at_min: int

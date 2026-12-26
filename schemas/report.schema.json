@@ -44,6 +44,11 @@
           "title": "Absent",
           "type": "integer"
         },
+        "answer_present": {
+          "default": 0,
+          "title": "Answer Present",
+          "type": "integer"
+        },
         "expected_pro": {
           "title": "Expected Pro",
           "type": "number"
@@ -499,6 +504,11 @@
           "title": "Absent",
           "type": "integer"
         },
+        "answer_present": {
+          "default": 0,
+          "title": "Answer Present",
+          "type": "integer"
+        },
         "required": {
           "title": "Required",
           "type": "integer"
@@ -601,7 +611,7 @@
       "type": "object"
     },
     "GateDetail": {
-      "description": "One gate of one article: the rule, the count by bloc, and every member.\n\nThe member columns (``p``, ``source``, ``cls``) line up with the chamber roster in\n``ChamberRoster``. ``source`` holds indexes into ``sources``; ``cls`` has one letter per\nmember: P (counted PRO), C (counted CON), U (uncertain), A (absent).",
+      "description": "One gate of one article: the rule, the count by bloc, and every member.\n\nThe member columns (``p``, ``source``, ``cls``) line up with the chamber roster in\n``ChamberRoster``. ``source`` holds indexes into ``sources``; ``cls`` has one letter per\nmember: P (counted PRO), C (counted CON), U (uncertain), A (absent), N (answers \"present\",\non neither side). ``present`` counts everyone in the chamber, N included.",
       "properties": {
         "stage": {
           "title": "Stage",
@@ -633,6 +643,11 @@
         },
         "present": {
           "title": "Present",
+          "type": "integer"
+        },
+        "answer_present": {
+          "default": 0,
+          "title": "Answer Present",
           "type": "integer"
         },
         "base": {

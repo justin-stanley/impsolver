@@ -41,8 +41,14 @@ REPORT_SCHEMA_VERSION = 2
 Resource = Literal["house_lanes", "senate_committee", "senate_floor"]
 HouseReason = Literal["window_start", "lane_free", "release", "after", "not_before"]
 TrialReason = Literal["ready", "committee", "floor_busy", "floor_reserved"]
-MemberClass = Literal["PRO", "CON", "UNCERTAIN", "ABSENT"]
-CLASS_CODE: dict[MemberClass, str] = {"PRO": "P", "CON": "C", "UNCERTAIN": "U", "ABSENT": "A"}
+MemberClass = Literal["PRO", "CON", "UNCERTAIN", "ABSENT", "ANSWERS_PRESENT"]
+CLASS_CODE: dict[MemberClass, str] = {
+    "PRO": "P",
+    "CON": "C",
+    "UNCERTAIN": "U",
+    "ABSENT": "A",
+    "ANSWERS_PRESENT": "N",
+}
 
 
 class ScenarioMeta(BaseModel):
@@ -88,6 +94,7 @@ class BlocTally(BaseModel):
     con: int
     uncertain: int
     absent: int
+    answer_present: int = 0
     expected_pro: float
 
 
@@ -96,7 +103,8 @@ class GateDetail(BaseModel):
 
     The member columns (``p``, ``source``, ``cls``) line up with the chamber roster in
     ``ChamberRoster``. ``source`` holds indexes into ``sources``; ``cls`` has one letter per
-    member: P (counted PRO), C (counted CON), U (uncertain), A (absent).
+    member: P (counted PRO), C (counted CON), U (uncertain), A (absent), N (answers "present",
+    on neither side). ``present`` counts everyone in the chamber, N included.
     """
 
     stage: str
@@ -107,6 +115,7 @@ class GateDetail(BaseModel):
     seats: int
     vacancies: int
     present: int
+    answer_present: int = 0
     base: int  # membership base, for rules that are a fraction of the membership
     required: int
     rule: RuleOut
@@ -354,7 +363,9 @@ def _fraction(p: int, q: int) -> str:
     return {(2, 3): "Two thirds", (1, 2): "Half", (3, 5): "Three fifths"}.get((p, q), f"{p}/{q}")
 
 
-def rule_sentence(st: Stage, voting: int, base: int, need: int, tie: TieBreak) -> str:
+def rule_sentence(
+    st: Stage, voting: int, base: int, need: int, tie: TieBreak, answer: int = 0
+) -> str:
     """The gate's rule in one or two plain sentences, with the count it implies."""
     rule = st.rule
     if rule.kind == "majority_of_votes_cast":
@@ -370,10 +381,17 @@ def rule_sentence(st: Stage, voting: int, base: int, need: int, tie: TieBreak) -
                 text += " A tie defeats the motion, which is enough for PRO."
         if tie != "none":
             text += f" A tie is taken to go to {tie.upper()}, as set by senate_tie_break."
+        if answer:
+            text += f" {answer} more answer present, which counts for neither side."
         return text
     frac = _fraction(rule.p, rule.q)
     if rule.kind == "fraction_of_present":
-        return f"{frac} of the members present. With {voting} present, PRO needs {need}."
+        if answer and not rule.present_in_denominator:
+            return f"{frac} of the members voting. With {voting} voting, PRO needs {need}."
+        text = f"{frac} of the members present. With {voting + answer} present, PRO needs {need}."
+        if answer:
+            text += f" That counts {answer} answering present, on neither side."
+        return text
     return f"{frac} of the membership. With a base of {base}, PRO needs {need}."
 
 
@@ -385,16 +403,27 @@ def gate_detail(prep: Prepared, st: Stage, article: str) -> GateDetail:
     p = prep.probs(st.chamber, st.id, article)
     p_low = prep.probs(st.chamber, st.id, article, bound="low") if uncertain else p
     p_high = prep.probs(st.chamber, st.id, article, bound="high") if uncertain else p
-    present = prep.present_mask(st.chamber)
+    in_chamber = prep.present_mask(st.chamber)
+    answers = prep.answers_present_mask(st.chamber, st.id)
+    n_answer = int(answers.sum())
+    present = in_chamber & ~answers  # those voting yea or nay
     is_pro = present & (p_low >= hi)
     is_con = present & (p_high <= lo)
     voting = int(present.sum())
     base = membership_base(st.rule, body.seats, body.vacancies)
     tie = tie_mode(st, prep.scenario.senate_tie_break)
-    need = required_pro(st.rule, st.pass_direction, voting, 0, base, tie)
+    need = required_pro(st.rule, st.pass_direction, voting, n_answer, base, tie)
 
     classes: list[MemberClass] = [
-        "ABSENT" if not present[i] else "PRO" if is_pro[i] else "CON" if is_con[i] else "UNCERTAIN"
+        "ANSWERS_PRESENT"
+        if answers[i]
+        else "ABSENT"
+        if not present[i]
+        else "PRO"
+        if is_pro[i]
+        else "CON"
+        if is_con[i]
+        else "UNCERTAIN"
         for i in range(len(members))
     ]
     sources: list[str] = []
@@ -418,14 +447,16 @@ def gate_detail(prep: Prepared, st: Stage, article: str) -> GateDetail:
             b.con += 1
         elif k == "UNCERTAIN":
             b.uncertain += 1
+        elif k == "ANSWERS_PRESENT":
+            b.answer_present += 1
         else:
             b.absent += 1
-        if k != "ABSENT":
+        if k in ("PRO", "CON", "UNCERTAIN"):
             b.expected_pro += float(pi)
     for b in blocs.values():
         b.expected_pro = round(b.expected_pro, 6)
 
-    # The member at position ``need`` when present members are sorted by supplied p.
+    # The member at position ``need`` when voting members are sorted by supplied p.
     ranked = sorted(
         (i for i in range(len(members)) if present[i]), key=lambda i: (-float(p[i]), members[i].id)
     )
@@ -438,7 +469,8 @@ def gate_detail(prep: Prepared, st: Stage, article: str) -> GateDetail:
         optional=st.optional,
         seats=body.seats,
         vacancies=body.vacancies,
-        present=voting,
+        present=voting + n_answer,
+        answer_present=n_answer,
         base=base,
         required=need,
         rule=RuleOut(
@@ -448,7 +480,7 @@ def gate_detail(prep: Prepared, st: Stage, article: str) -> GateDetail:
             direction=st.pass_direction,
             present_in_denominator=st.rule.present_in_denominator,
             tie_break=tie,
-            sentence=rule_sentence(st, voting, base, need, tie),
+            sentence=rule_sentence(st, voting, base, need, tie, n_answer),
         ),
         blocs=sorted(blocs.values(), key=lambda b: (-b.seats, b.bloc)),
         p=[round(float(x), 6) for x in np.asarray(p)],

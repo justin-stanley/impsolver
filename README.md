@@ -120,8 +120,8 @@ checked against.
   (`gate_correlation` loosens this). House and Senate swings are independent unless
   `national_swing` is set. A portfolio's cases share one party swing.
 - **Procedure is simplified.** The roster fixes attendance unless a scenario sets
-  `attendance: random` (Monte Carlo only, from missed-vote rates). Nobody votes "present" in
-  simulations. You choose how a tied Senate majority vote resolves (`senate_tie_break`).
+  `attendance: random` (Monte Carlo only, from missed-vote rates). Only
+  members a scenario lists in `present_votes` answer "present". You choose how a tied Senate majority vote resolves (`senate_tie_break`).
 - **Scheduling is approximate.** Calendars are simple, Senate time is reserved even if the House
   vote fails, and portfolios above 10 eligible cases use a beam search.
 
