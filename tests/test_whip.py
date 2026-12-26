@@ -96,7 +96,10 @@ def test_blank_sheet_round_trips(comp: Composition) -> None:
 
 
 def test_matching_without_ids(comp: Composition) -> None:
-    text = "Member\tState\tDist\tStatus\nBob Van Bravo\tAA\tAA-02\tY\nALPHA\tAA\t1\tn\nSmith\tBB\t2\tno\n"
+    text = (
+        "Member\tState\tDist\tStatus\nBob Van Bravo\tAA\tAA-02\tY\n"
+        "ALPHA\tAA\t1\tn\nSmith\tBB\t2\tno\n"
+    )
     assert read_sheet(text, comp, "house") == {
         "H1": Entry("no"),
         "H2": Entry("yes"),
