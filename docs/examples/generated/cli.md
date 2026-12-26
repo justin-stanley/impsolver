@@ -305,20 +305,21 @@ options:
 ### `impsolver whip`
 
 ```text
-usage: impsolver whip [-h] {new,count,apply} ...
+usage: impsolver whip [-h] {new,count,page,apply} ...
 
 A whip sheet is a CSV file with one row per member and a position: yes, lean yes, undecided, lean
-no, no, present, absent, or blank. A position is about the case: yes means the member votes to
-move it forward, which is nay on a motion to table or dismiss.
+no, no, present, absent, seat vacant, or blank. A position is about the case: yes means the member
+votes to move it forward, which is nay on a motion to table or dismiss.
 
 positional arguments:
-  {new,count,apply}
-    new              write a blank sheet with every member of one chamber
-    count            count a sheet at one gate and show the shortfall
-    apply            put a sheet's positions into a scenario
+  {new,count,page,apply}
+    new                 write a blank sheet with every member of one chamber
+    count               count a sheet at one gate and show the shortfall
+    page                write a web page that counts sheets in the browser
+    apply               put a sheet's positions into a scenario
 
 options:
-  -h, --help         show this help message and exit
+  -h, --help            show this help message and exit
 ```
 
 ### `impsolver schema`

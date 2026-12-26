@@ -26,6 +26,11 @@ jobs:
         run: |
           mkdir -p docs/demo
           uv run impsolver portfolio examples/portfolio-example.yaml --html docs/demo/index.html
+      - name: Build the count page from the shipped roster
+        run: |
+          mkdir -p docs/count
+          uv run impsolver whip page compositions/us-119.yaml --out docs/count/index.html \
+            --source "Roster derived from Voteview (Lewis et al. 2026, https://voteview.com/)."
       - name: Run the worked examples so their numbers cannot go stale
         run: uv run python docs/examples/run_examples.py --check
       - run: uv run mkdocs build --strict

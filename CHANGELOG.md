@@ -7,8 +7,11 @@ All notable changes are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- A count page: one web page, published with the docs, that counts a whip sheet in the browser
+  with nothing to install. It blocks its own network access, saves back to a spreadsheet and
+  prints to one page. `impsolver whip page` builds one from any composition.
 - Whip sheets: `impsolver whip new` writes a CSV with every member of a chamber, `whip count`
-  reads the positions (yes, lean yes, undecided, lean no, no, present, absent) and shows the
+  reads the positions (yes, lean yes, undecided, lean no, no, present, absent, seat vacant) and shows the
   shortfall at a gate, and `whip apply` puts them into a scenario. Sheets without member ids are
   matched by seat and surname.
 - `absent` in a scenario: member ids absent from every vote, on top of the roster's absences.

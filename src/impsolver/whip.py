@@ -20,11 +20,19 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .model import Chamber, Composition, Member, RuleSet, Scenario, Stage
-from .roster_results import same_surname, surname
+from .roster_results import _norm, same_surname, surname
 from .thresholds import has_quorum, membership_base, required_pro, tie_mode
 
 Position = Literal[
-    "yes", "lean yes", "undecided", "lean no", "no", "present", "absent", "not recorded"
+    "yes",
+    "lean yes",
+    "undecided",
+    "lean no",
+    "no",
+    "present",
+    "absent",
+    "seat vacant",
+    "not recorded",
 ]
 POSITIONS: tuple[Position, ...] = (
     "yes",
@@ -34,6 +42,7 @@ POSITIONS: tuple[Position, ...] = (
     "no",
     "present",
     "absent",
+    "seat vacant",
     "not recorded",
 )
 # Other spellings offices use, after lower-casing and turning punctuation into spaces.
@@ -53,6 +62,8 @@ ALIASES: dict[str, Position] = {
     "a": "absent",
     "not voting": "absent",
     "nv": "absent",
+    "vacant": "seat vacant",
+    "vacancy": "seat vacant",
     "": "not recorded",
     "unknown": "not recorded",
 }
@@ -76,7 +87,7 @@ POSITION_P: dict[Position, float] = {
     "lean no": 0.2,
     "no": 0.02,
 }
-NO_VOTE: tuple[Position, ...] = ("present", "absent", "not recorded")
+NO_VOTE: tuple[Position, ...] = ("present", "absent", "seat vacant", "not recorded")
 UNSETTLED: tuple[Position, ...] = ("lean yes", "undecided", "not recorded", "lean no")
 
 
@@ -114,7 +125,7 @@ class WhipCount(BaseModel):
     chamber: Chamber
     pro_votes: Literal["yea", "nay"]  # how a member who supports the case votes on the motion
     counts: dict[Position, int]
-    vacancies: int
+    vacancies: int  # the roster's plus those marked on the sheet
     voting: int  # members expected to vote yea or nay
     required: int
     short: int  # votes still needed beyond the firm yeses
@@ -153,7 +164,7 @@ def _district(text: str) -> int | None:
 
 def _same_name(given: str, roster: str) -> bool:
     """``given`` may be a full name in either order, or a surname alone."""
-    return same_surname(given, roster) or _words(given) == " ".join(surname(roster))
+    return same_surname(given, roster) or _norm(given) == surname(roster)
 
 
 def _match(row: dict[str, str], chamber: Chamber, members: list[Member]) -> Member | None:
@@ -252,8 +263,10 @@ def count(
         else:
             pos[m.id] = "absent" if m.attendance == "absent" else "not recorded"
     c = Counter(pos.values())
-    voting = len(body.roster) - c["present"] - c["absent"]
-    base = membership_base(stage.rule, body.seats, body.vacancies)
+    # A seat marked vacant on the sheet leaves the sworn membership, as a roster vacancy does.
+    vacancies = body.vacancies + c["seat vacant"]
+    voting = len(body.roster) - c["present"] - c["absent"] - c["seat vacant"]
+    base = membership_base(stage.rule, body.seats, vacancies)
     tie = tie_mode(stage, senate_tie_break)
     need = required_pro(stage.rule, stage.pass_direction, voting, c["present"], base, tie)
     blocs: dict[str, Counter[Position]] = {}
@@ -267,13 +280,13 @@ def count(
         chamber=stage.chamber,
         pro_votes="yea" if stage.pass_direction == "pass" else "nay",
         counts={p: c[p] for p in POSITIONS},
-        vacancies=body.vacancies,
+        vacancies=vacancies,
         voting=voting,
         required=need,
         short=max(0, need - c["yes"]),
         short_with_leans=max(0, need - c["yes"] - c["lean yes"]),
         reachable=c["yes"] + c["lean yes"] + c["undecided"] + c["not recorded"] >= need,
-        quorum=bool(has_quorum(voting + c["present"], body.sworn)),
+        quorum=bool(has_quorum(voting + c["present"], body.seats - vacancies)),
         blocs=[
             BlocPositions(bloc=b, seats=n.total(), counts={p: n[p] for p in POSITIONS})
             for b, n in sorted(blocs.items(), key=lambda kv: (-kv[1].total(), kv[0]))
@@ -324,7 +337,7 @@ def to_scenario(
             present[mid] = kept
         else:
             present.pop(mid, None)
-        if en.position == "absent":
+        if en.position in ("absent", "seat vacant"):
             absent.add(mid)
         elif en.position != "present":
             overrides.setdefault(mid, {}).update(dict.fromkeys(ids, POSITION_P[en.position]))
@@ -334,6 +347,12 @@ def to_scenario(
         if n
         else []
     )
+    gone = sorted(mid for mid, en in entries.items() if en.position == "seat vacant")
+    if gone:
+        notes.append(
+            f"{', '.join(gone)}: seat vacant is written as absent; to change the size of the "
+            "chamber, edit the composition"
+        )
     new = scenario.model_copy(
         update={"overrides": overrides, "present_votes": present, "absent": sorted(absent)}
     )

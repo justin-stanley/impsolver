@@ -39,6 +39,12 @@ floor time. It does not predict real outcomes and does not advise anyone to purs
 case. Every probability is an input you supply. The examples use placeholder officials.
 [RESPONSIBLE_USE.md](RESPONSIBLE_USE.md) states what the project will and will not host.
 
+## Count votes without installing anything
+
+The [count page](https://justin-stanley.github.io/impsolver/count/) runs in your browser. Open or
+paste a spreadsheet of where members stand and it shows how many votes are missing and who is
+undecided. It sends nothing anywhere.
+
 ## Install
 
 Requires Python 3.12 or later (CI tests 3.12 and 3.13). Runs offline.

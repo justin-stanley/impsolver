@@ -1,4 +1,4 @@
-.PHONY: install test lint docs demo fetch reproduce release-check
+.PHONY: install test lint docs demo count fetch reproduce release-check
 
 install:
 	uv sync --extra dev --extra docs
@@ -14,7 +14,12 @@ demo:
 	mkdir -p docs/demo
 	uv run impsolver portfolio examples/portfolio-example.yaml --html docs/demo/index.html
 
-docs: demo
+count:
+	mkdir -p docs/count
+	uv run impsolver whip page compositions/us-119.yaml --out docs/count/index.html --force \
+		--source "Roster derived from Voteview (Lewis et al. 2026, https://voteview.com/)."
+
+docs: demo count
 	uv run python docs/examples/run_examples.py --check
 	uv run mkdocs build --strict
 
