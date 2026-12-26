@@ -1,0 +1,133 @@
+{
+  "$defs": {
+    "Calendar": {
+      "additionalProperties": false,
+      "properties": {
+        "house": {
+          "$ref": "#/$defs/ChamberCalendar",
+          "default": {
+            "weekdays": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "recess": []
+          }
+        },
+        "senate": {
+          "$ref": "#/$defs/ChamberCalendar",
+          "default": {
+            "weekdays": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "recess": []
+          }
+        },
+        "trial_saturdays": {
+          "default": true,
+          "title": "Trial Saturdays",
+          "type": "boolean"
+        }
+      },
+      "title": "Calendar",
+      "type": "object"
+    },
+    "ChamberCalendar": {
+      "additionalProperties": false,
+      "properties": {
+        "weekdays": {
+          "default": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "items": {
+            "maximum": 6,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Weekdays",
+          "type": "array"
+        },
+        "recess": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "format": "date",
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Recess",
+          "type": "array"
+        }
+      },
+      "title": "ChamberCalendar",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The published session calendar of one year, for the calendar page.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "start": {
+      "format": "date",
+      "title": "Start",
+      "type": "string"
+    },
+    "end": {
+      "format": "date",
+      "title": "End",
+      "type": "string"
+    },
+    "sources": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Sources",
+      "type": "array"
+    },
+    "calendar": {
+      "$ref": "#/$defs/Calendar"
+    }
+  },
+  "required": [
+    "schema_version",
+    "name",
+    "title",
+    "start",
+    "end",
+    "sources",
+    "calendar"
+  ],
+  "title": "CongressCalendar",
+  "type": "object"
+}

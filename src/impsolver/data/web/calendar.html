@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Impeachment calendar</title>
+<style>{{css}}{{calcss}}</style>
+</head>
+<body>
+<header>
+<h1>Impeachment calendar</h1>
+<p>{{calendar}}. Your cases stay in this browser: the page sends nothing anywhere.</p>
+</header>
+<main>
+<section class="result" aria-live="polite">
+<h2 id="headline"></h2>
+<p id="detail"></p>
+<div class="legend" id="legend"><span><i class="sw house"></i>House</span><span><i class="sw committee"></i>Senate committee</span><span><i class="sw trial"></i>Senate trial</span><span><i class="sw recess"></i>Chamber out</span></div>
+<div class="wrap"><div class="chart" id="chart" role="img"></div></div>
+</section>
+<div class="wrap"><table id="dates"></table></div>
+<div class="tools">
+<label class="file">Open saved cases<input type="file" id="file" accept=".csv,.tsv,.txt,text/csv"></label>
+<button type="button" id="save">Save spreadsheet</button>
+<button type="button" id="print">Print one page</button>
+<button type="button" id="undo">Undo</button>
+<label class="check"><input type="checkbox" id="remember">Remember on this computer</label>
+</div>
+<div class="msg" id="msg" role="status"></div>
+<div id="list">
+<h3>Cases</h3>
+<p class="note">The lengths shown at first are placeholders, not estimates. Replace them with your own. House days are days the House calendar marks for votes. Senate days are days the Senate is in session.</p>
+<div class="wrap"><table class="cases"><thead><tr><th>Case</th><th>House days</th><th>Tried by</th><th>Senate days</th><th>Ready for the House</th><th>Verdict needed by</th><th></th></tr></thead><tbody id="cases"></tbody></table></div>
+<button type="button" id="add">Add a case</button>
+<h3>Planning window</h3>
+<div class="setup">
+<label>First day<input type="date" id="start"></label>
+<label>Last day<input type="date" id="deadline"></label>
+<label>Cases the House works on at once<input type="number" id="lanes" min="1" max="8" step="1"></label>
+<label>Order<select id="mode"><option value="best">Find the order that finishes the most cases</option><option value="given">Keep the order listed</option></select></label>
+<label class="check"><input type="checkbox" id="saturdays">Trials also sit on Saturdays</label>
+</div>
+</div>
+</main>
+<footer class="note">
+<p>This page only does calendar arithmetic. It does not estimate whether a vote would pass or suggest a case. The Senate tries one case at a time here, and a trial takes the whole Senate day. A committee trial adds {{floordays}} floor days for the report and vote. The published schedules are tentative and leadership can change them. Made with <a href="https://github.com/justin-stanley/impsolver">impsolver</a> {{version}}. {{source}}</p>
+</footer>
+<script type="application/json" id="data">{{data}}</script>
+<script>{{core}}</script>
+<script>{{calcore}}</script>
+<script>{{js}}</script>
+</body>
+</html>

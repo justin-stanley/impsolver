@@ -477,6 +477,28 @@ class Calendar(Strict):
     trial_saturdays: bool = True
 
 
+class CongressCalendar(Strict):
+    """The published session calendar of one year, for the calendar page."""
+
+    schema_version: Literal[1]
+    name: str
+    title: str
+    start: LooseDate
+    end: LooseDate
+    sources: list[str]
+    calendar: Calendar
+
+    @model_validator(mode="after")
+    def _check(self) -> CongressCalendar:
+        if self.end < self.start:
+            raise ValueError("end is before start")
+        for chamber in (self.calendar.house, self.calendar.senate):
+            for a, b in chamber.recess:
+                if b < a:
+                    raise ValueError(f"recess {a} to {b} ends before it starts")
+        return self
+
+
 EPS = 1e-9  # tolerance for shares written as sums, such as 0.1 + 0.2 against 0.3
 
 
