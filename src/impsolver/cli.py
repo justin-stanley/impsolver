@@ -20,6 +20,7 @@ from .backtest import run_backtest
 from .calibrate import calibrate
 from .compare import CompareError, Comparison, PortfolioSide
 from .compare import compare as compare_plans
+from .count_page import render as render_count_page
 from .deterministic import default_path, evaluate
 from .flips import ABSENCE_NOTE, FlipError, find_flips
 from .loader import (
@@ -314,7 +315,7 @@ def render_whip(c: whip.WhipCount) -> str:
         f"{c.stage} {c.label}: {n['yes']} firm of {c.required} needed, {c.short} short"
         f" ({c.short_with_leans} short with leans)",
         f"  a member who supports the case votes {c.pro_votes}; {c.voting} members voting",
-        "  " + ", ".join(f"{p} {n[p]}" for p in whip.POSITIONS) + f", vacant {c.vacancies}",
+        "  " + ", ".join(f"{p} {n[p]}" for p in whip.POSITIONS) + f"; {c.vacancies} seats vacant",
     ]
     if not c.quorum:
         out.append("  no quorum: too few members in the chamber")
@@ -373,6 +374,13 @@ def cmd_whip_apply(a: argparse.Namespace) -> int:
     for n in notes:
         print(f"note: {n}", file=sys.stderr)
     _write_new(a.out, update_yaml(a.scenario, whip.scenario_fields(new)), a.force)
+    return 0
+
+
+def cmd_whip_page(a: argparse.Namespace) -> int:
+    rules = load_rules(resolve_rules(a.rules, Path.cwd() / "_"))
+    page = render_count_page(load_composition(a.composition), rules, a.source)
+    _write_new(a.out, page, a.force)
     return 0
 
 
@@ -1045,6 +1053,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gate", required=True, help="for example H2 or S2")
     p.add_argument("--rules", default="us-federal")
     p.add_argument("--senate-tie-break", choices=["none", "pro", "con"], default="none")
+    p = add_whip("page", cmd_whip_page, "write a web page that counts sheets in the browser")
+    p.add_argument("composition")
+    p.add_argument("--out", metavar="FILE", help="write here instead of standard output")
+    p.add_argument("--rules", default="us-federal")
+    p.add_argument("--source", default="", help="where the roster comes from, for the footer")
+    p.add_argument("--force", action="store_true", help="overwrite an existing --out file")
     p = add_whip("apply", cmd_whip_apply, "put a sheet's positions into a scenario")
     p.add_argument("sheet")
     p.add_argument("--scenario", required=True)

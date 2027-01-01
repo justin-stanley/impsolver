@@ -61,17 +61,26 @@ party_priors:
 Check files with `impsolver validate us-federal COMPOSITION SCENARIO`. It fails on unknown stage
 keys and warns about member ids or blocs that the composition does not contain.
 
-## Count a whip sheet
+## Count a whip sheet in your browser
+
+The [count page](count/index.html) needs no install. Open or paste a spreadsheet of where members
+stand, or set positions on the page, and it shows the votes needed, the shortfall and who is still
+undecided. It prints to one page and saves back to a spreadsheet. Everything happens in your
+browser: the page's security policy blocks every network request. You can also save the page and
+open it with no connection. `impsolver whip page COMPOSITION --out count.html` builds one for
+another roster.
+
+## Count a whip sheet from the command line
 
 If you already track where members stand, you need no probabilities. Write a blank sheet, fill in
 the `position` column in any spreadsheet program, save it as CSV and count it:
 
 ```bash
-impsolver whip new compositions/us-119.yaml --chamber senate --out senate.csv
-impsolver whip count senate.csv --composition compositions/us-119.yaml --gate S2
+impsolver whip new compositions/us-120.yaml --chamber senate --out senate.csv
+impsolver whip count senate.csv --composition compositions/us-120.yaml --gate S2
 ```
 
-Positions are `yes`, `lean yes`, `undecided`, `lean no`, `no`, `present`, `absent` or blank. They
+Positions are `yes`, `lean yes`, `undecided`, `lean no`, `no`, `present`, `absent`, `seat vacant` or blank. They
 are about the case, not the motion: `yes` means the member votes to move the case forward, which
 is a nay on a motion to table or dismiss. Your own sheet works too if it has a `position` (or
 `status`, or `vote`) column and either member ids or names and states.

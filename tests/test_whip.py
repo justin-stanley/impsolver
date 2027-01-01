@@ -37,7 +37,7 @@ bodies:
     seats: 5
     vacancies: 1
     members:
-      - {id: H1, name: "ALPHA, Ann", party: D, state: AA, district: 1}
+      - {id: H1, name: "ÁLPHA, Ann", party: D, state: AA, district: 1}
       - {id: H2, name: "VAN BRAVO, Bob, Jr.", party: D, state: AA, district: 2}
       - {id: H3, name: "SMITH, Cy", party: R, state: BB, district: 1}
       - {id: H4, name: "SMITH, Dee", party: R, state: BB, district: 2}
@@ -62,7 +62,7 @@ party_priors:
 
 @pytest.fixture
 def folder(tmp_path: Path) -> Path:
-    (tmp_path / "comp.yaml").write_text(COMP)
+    (tmp_path / "comp.yaml").write_text(COMP, encoding="utf-8")
     (tmp_path / "scenario.yaml").write_text(SCEN)
     return tmp_path
 
@@ -96,8 +96,15 @@ def test_blank_sheet_round_trips(comp: Composition) -> None:
 
 
 def test_matching_without_ids(comp: Composition) -> None:
-    text = "Member\tState\tDist\tStatus\nBob Van Bravo\tAA\tAA-02\tY\nSmith\tBB\t2\tno\n"
-    assert read_sheet(text, comp, "house") == {"H2": Entry("yes"), "H4": Entry("no")}
+    text = (
+        "Member\tState\tDist\tStatus\nBob Van Bravo\tAA\tAA-02\tY\n"
+        "ALPHA\tAA\t1\tn\nSmith\tBB\t2\tno\n"
+    )
+    assert read_sheet(text, comp, "house") == {
+        "H1": Entry("no"),
+        "H2": Entry("yes"),
+        "H4": Entry("no"),
+    }
     assert read_sheet("name,state,vote\nEve Echo,aa,LY\n", comp, "senate") == {
         "S1": Entry("lean yes")
     }
@@ -111,7 +118,7 @@ def test_matching_without_ids(comp: Composition) -> None:
         ("id,status,vote\nH1,y,n\n", "more than one column for position"),
         ("id,position\nH1,maybe\n", "line 2: unknown position 'maybe'"),
         ("id,position\nH9,yes\n", "line 2: no single house member of tiny matches 'H9'"),
-        ("id,position\nH1,yes\n\nH1,no\n", "line 4: ALPHA, Ann .H1. is on the sheet twice"),
+        ("id,position\nH1,yes\n\nH1,no\n", "line 4: ÁLPHA, Ann .H1. is on the sheet twice"),
         # The surname alone is ambiguous in this state, and a seat must match its holder's name.
         ("name,state,position\nSmith,BB,yes\n", "no single house member"),
         ("name,state,district,position\nJones,BB,1,yes\n", "no single house member"),
@@ -214,3 +221,14 @@ def test_cli(folder: Path, capsys: pytest.CaptureFixture[str]) -> None:
 def test_unknown_absent_member_warns(rules: RuleSet) -> None:
     prep = make_prep(rules, make_comp({"D": 435}, {"D": 100}), absent=["nobody"])
     assert any("absent names nobody" in w for w in prep.warnings)
+
+
+def test_a_vacated_seat(rules: RuleSet) -> None:
+    comp = make_comp({"D": 218, "R": 217}, {"D": 100})
+    roster = comp.bodies["house"].roster
+    e = {m.id: Entry("yes" if m.party == "D" else "no") for m in roster}
+    e["R-001"] = Entry("seat vacant")
+    c = count(e, comp, stage_of(rules, "H2"))
+    assert (c.vacancies, c.voting, c.required, c.short) == (1, 434, 218, 0)
+    _, notes = to_scenario(e, make_prep(rules, comp).scenario, [stage_of(rules, "H2")])
+    assert "R-001: seat vacant is written as absent" in notes[0]

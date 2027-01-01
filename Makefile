@@ -1,4 +1,4 @@
-.PHONY: install test lint docs demo fetch reproduce release-check
+.PHONY: install test lint docs demo count fetch reproduce release-check
 
 install:
 	uv sync --extra dev --extra docs
@@ -14,7 +14,12 @@ demo:
 	mkdir -p docs/demo
 	uv run impsolver portfolio examples/portfolio-example.yaml --html docs/demo/index.html
 
-docs: demo
+count:
+	mkdir -p docs/count
+	uv run impsolver whip page compositions/us-120.yaml --out docs/count/index.html --force \
+		--source "Members-elect of the 120th Congress. House: Clerk of the House, unofficial list, December 17, 2026. Senate: members-elect as of December 10, 2026, to be checked against senate.gov once sworn in. Changes since then are not included."
+
+docs: demo count
 	uv run python docs/examples/run_examples.py --check
 	uv run mkdocs build --strict
 

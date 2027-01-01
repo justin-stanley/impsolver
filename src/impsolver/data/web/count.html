@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Impeachment vote count</title>
+<style>{{css}}</style>
+</head>
+<body>
+<header>
+<h1>Impeachment vote count</h1>
+<p>{{roster}}. Your count stays in this browser: the page sends nothing anywhere.</p>
+</header>
+<main>
+<div class="votes" id="votes" role="group" aria-label="Which vote"></div>
+<section class="result" aria-live="polite">
+<h2 id="headline"></h2>
+<p id="detail"></p>
+<div class="bar" id="bar" role="img"><div class="segs" id="segs"></div><div class="line" id="line"><span id="need"></span></div></div>
+<p class="note" id="facts"></p>
+<div class="tally" id="tally" role="group" aria-label="Show only members at one position"></div>
+</section>
+<div class="tools">
+<label class="file">Open a spreadsheet<input type="file" id="file" accept=".csv,.tsv,.txt,text/csv"></label>
+<button type="button" id="paste">Paste from Excel</button>
+<button type="button" id="save">Save spreadsheet</button>
+<button type="button" id="print">Print one page</button>
+<button type="button" id="undo">Undo</button>
+<button type="button" id="clear">Clear this vote</button>
+<select id="copyfrom" aria-label="Copy positions from another vote"></select>
+<label class="check"><input type="checkbox" id="remember">Remember on this computer</label>
+</div>
+<div id="pastebox" hidden>
+<label for="pastetext">Copy the rows in Excel, headings included, and paste them here. It needs a position column, plus names and states or member ids.</label>
+<textarea id="pastetext" spellcheck="false"></textarea>
+<button type="button" class="primary" id="usepaste">Use these rows</button>
+</div>
+<div class="msg" id="msg" role="status"></div>
+<div id="list">
+<h3>By caucus</h3>
+<div class="wrap"><table id="blocs"></table></div>
+<h3>Members</h3>
+<p class="note">Positions are about the case. “Yes” means the member votes to move it forward.</p>
+<div class="filters">
+<input type="search" id="search" placeholder="Find a member" aria-label="Find a member">
+<select id="bloc" aria-label="Caucus"></select>
+<select id="state" aria-label="State"></select>
+</div>
+<div class="bulk"><button type="button" id="apply"></button> <label for="bulk">to</label> <select id="bulk"></select> <span class="note" id="shown"></span></div>
+<table class="members"><thead><tr><th>Member</th><th>Party and seat</th><th>Position</th><th>Notes</th></tr></thead><tbody id="members"></tbody></table>
+</div>
+<section id="brief"><p id="briefdate"></p><div id="brieflist"></div></section>
+</main>
+<footer class="note">
+<p>This page does arithmetic on the positions you enter. It does not predict votes or suggest whom to ask. The roster can go stale, so check it against the House Clerk and senate.gov, and mark a seat vacant if its member has left. Made with <a href="https://github.com/justin-stanley/impsolver">impsolver</a> {{version}}. {{source}}</p>
+</footer>
+<script type="application/json" id="data">{{data}}</script>
+<script>{{core}}</script>
+<script>{{js}}</script>
+</body>
+</html>

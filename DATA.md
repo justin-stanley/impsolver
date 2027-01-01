@@ -88,8 +88,44 @@ and the [Senate party division](https://www.senate.gov/history/partydiv.htm).
 
 Voteview reflects recorded votes, so it cannot supply the roster of a new Congress before that
 Congress votes. `impsolver roster --from-results` builds one from certified
-election results instead. The repository does not ship a 120th-Congress roster: build it yourself
-once the results are certified, and check it against official sources before you use it.
+election results instead.
+
+### The shipped 120th-Congress roster is provisional
+
+`compositions/us-120.yaml` lists the members-elect of the Congress that starts on January 3, 2027.
+It is built from `data/results-120.csv`, collected on 2026-12-26:
+
+- House: the Clerk's [Unofficial List of Members](https://clerk.house.gov/member_info/UOLM-120.pdf)
+  of December 17, 2026, which gives 260 Democrats, 175 Republicans and no vacancies. The list
+  marks party by typeface (Democrats in roman, Republicans in italic), and the CSV was read from it.
+- Senate: a secondary source, the list of members-elect at
+  [the120thcongress.com](https://the120thcongress.com/members/) as of December 10, 2026, because
+  senate.gov does not list the new Senate before it is sworn in. The winners were compared with
+  Wikipedia's results table, and the continuing senators and their terms with
+  [congress-legislators](https://github.com/unitedstates/congress-legislators). The result is 54
+  Democrats, 2 independents who caucus with them, and 44 Republicans.
+- Bioguide IDs: congress-legislators. New members have placeholder IDs such as `new:CA-06` until
+  one is assigned.
+
+Check it against the Clerk and senate.gov once members are sworn in. Changes already announced
+and not applied:
+
+- Sen. Amy Klobuchar (MN) becomes governor on January 4, 2027, and has said she will appoint
+  Rep. Kelly Morrison (MN-03) to the seat, which would leave the House seat vacant.
+  Source: [Roll Call](https://rollcall.com/2026/12/21/kelly-morrison-senate-appointed-amy-klobuchar).
+- Sen. Marsha Blackburn (TN) becomes governor on January 16, 2027, and will appoint a successor.
+  Source: [Roll Call](https://rollcall.com/2026/12/11/senators-governor-appointments-klobuchar-blackburn-tuberville).
+
+Rebuild it after editing the CSV:
+
+```bash
+impsolver roster --from-results data/results-120.csv \
+  --source "House: Clerk of the House, Unofficial List of Members, December 17, 2026, https://clerk.house.gov/member_info/UOLM-120.pdf (party read from the typeface). Senate: members-elect as of December 10, 2026, https://the120thcongress.com/members/ (secondary source)" \
+  --previous compositions/us-119.yaml --caucus I=D \
+  --name us-120 --as-of 2027-01-03 --accessed 2026-12-26 --out compositions/us-120.yaml
+```
+
+### The results file
 
 Write one CSV row per seat with the columns `chamber,state,district,name,party`, plus the
 optional `bioguide_id` and `caucus`:
