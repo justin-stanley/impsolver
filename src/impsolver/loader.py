@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 from typing import Any, TypeVar
@@ -48,6 +49,24 @@ def load_model[M: BaseModel](cls: type[M], path: str | Path) -> M:
 DATA = Path(__file__).resolve().parent / "data"
 BUILTIN_RULES = DATA / "rules"
 BUILTIN_FIXTURES = DATA / "fixtures"
+
+
+def update_yaml(path: str | Path, fields: dict[str, object]) -> str:
+    """The YAML file's text with top-level ``fields`` replaced; its comments are kept.
+
+    An empty value removes the key rather than writing an empty one.
+    """
+    yaml = YAML()
+    yaml.width = 100
+    data = yaml.load(Path(path).read_text(encoding="utf-8"))
+    for k, v in fields.items():
+        if v:
+            data[k] = v
+        else:
+            data.pop(k, None)
+    buf = io.StringIO()
+    yaml.dump(data, buf)
+    return buf.getvalue()
 
 
 def resolve(ref: str, relative_to: str | Path) -> Path:

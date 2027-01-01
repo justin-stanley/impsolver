@@ -61,6 +61,25 @@ party_priors:
 Check files with `impsolver validate us-federal COMPOSITION SCENARIO`. It fails on unknown stage
 keys and warns about member ids or blocs that the composition does not contain.
 
+## Count a whip sheet
+
+If you already track where members stand, you need no probabilities. Write a blank sheet, fill in
+the `position` column in any spreadsheet program, save it as CSV and count it:
+
+```bash
+impsolver whip new compositions/us-119.yaml --chamber senate --out senate.csv
+impsolver whip count senate.csv --composition compositions/us-119.yaml --gate S2
+```
+
+Positions are `yes`, `lean yes`, `undecided`, `lean no`, `no`, `present`, `absent` or blank. They
+are about the case, not the motion: `yes` means the member votes to move the case forward, which
+is a nay on a motion to table or dismiss. Your own sheet works too if it has a `position` (or
+`status`, or `vote`) column and either member ids or names and states.
+
+To simulate from the sheet, `impsolver whip apply senate.csv --scenario scenario.yaml --chamber
+senate --out scenario-whip.yaml` writes the positions into a scenario. It uses 0.98 for yes, 0.8
+for lean yes, 0.5 for undecided, 0.2 for lean no and 0.02 for no. Those are placeholders to edit.
+
 ## Start from templates
 
 `impsolver init` writes a commented starter file that validates as it is. Every template uses

@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from . import __version__
+from . import __version__, whip
 from . import alignment as alignment_mod
 from . import roster as roster_mod
 from .backtest import run_backtest
@@ -33,6 +33,7 @@ from .loader import (
     load_scenario,
     resolve,
     resolve_rules,
+    update_yaml,
 )
 from .members import ResolutionError
 from .model import (
@@ -304,6 +305,74 @@ def cmd_priors(a: argparse.Namespace) -> int:
     t = load_prior_template(a.name)
     t = uncertain(t) if a.uncertain else t
     _emit(a, t, lambda: render_template(t))
+    return 0
+
+
+def render_whip(c: whip.WhipCount) -> str:
+    n = c.counts
+    out = [
+        f"{c.stage} {c.label}: {n['yes']} firm of {c.required} needed, {c.short} short"
+        f" ({c.short_with_leans} short with leans)",
+        f"  a member who supports the case votes {c.pro_votes}; {c.voting} members voting",
+        "  " + ", ".join(f"{p} {n[p]}" for p in whip.POSITIONS) + f", vacant {c.vacancies}",
+    ]
+    if not c.quorum:
+        out.append("  no quorum: too few members in the chamber")
+    if not c.reachable:
+        out.append("  out of reach unless some members at lean no or no change position")
+    out.append(f"  {'bloc':6}" + "".join(f"{p:>13}" for p in whip.POSITIONS))
+    out += [
+        f"  {b.bloc:6}" + "".join(f"{b.counts[p]:>13}" for p in whip.POSITIONS) for b in c.blocs
+    ]
+    return "\n".join(out)
+
+
+def _write_new(path: str | None, text: str, force: bool) -> None:
+    if path is None:
+        sys.stdout.write(text)
+        return
+    out = Path(path)
+    if out.exists() and not force:
+        raise CliError(f"{out} already exists; pass --force to overwrite it")
+    out.write_text(text, encoding="utf-8", newline="")
+    print(f"wrote {out}", file=sys.stderr)
+
+
+def cmd_whip_new(a: argparse.Namespace) -> int:
+    comp = load_composition(a.composition)
+    _write_new(a.out, whip.write_sheet(comp, a.chamber), a.force)
+    return 0
+
+
+def cmd_whip_count(a: argparse.Namespace) -> int:
+    rules = load_rules(resolve_rules(a.rules, Path.cwd() / "_"))
+    stage = whip.stage_of(rules, a.gate)
+    comp = load_composition(a.composition)
+    c = whip.count(whip.load_sheet(a.sheet, comp, stage.chamber), comp, stage, a.senate_tie_break)
+    _emit(a, c, lambda: render_whip(c))
+    return 0
+
+
+def cmd_whip_apply(a: argparse.Namespace) -> int:
+    scen = load_scenario(a.scenario)
+    rules = load_rules(resolve_rules(scen.rules, a.scenario))
+    comp = load_composition(resolve(scen.composition, a.scenario))
+    if a.out and Path(a.out).resolve().parent != Path(a.scenario).resolve().parent:
+        raise CliError("write --out in the scenario's own folder: its paths are relative to it")
+    stages = [s for s in rules.stages if s.chamber == a.chamber]
+    if a.gate:
+        stages = [whip.stage_of(rules, g) for g in a.gate]
+        if any(s.chamber != a.chamber for s in stages):
+            raise CliError(f"--gate names a gate outside the {a.chamber}")
+    entries = whip.load_sheet(a.sheet, comp, a.chamber)
+    new, notes = whip.to_scenario(entries, scen, stages)
+    away = {m.id for m in comp.bodies[a.chamber].roster if m.attendance == "absent"}
+    back = sorted(m for m in away & set(entries) if entries[m].position not in whip.NO_VOTE)
+    if back:
+        notes.append(f"the roster marks {', '.join(back)} absent, so their positions do not count")
+    for n in notes:
+        print(f"note: {n}", file=sys.stderr)
+    _write_new(a.out, update_yaml(a.scenario, whip.scenario_fields(new)), a.force)
     return 0
 
 
@@ -946,6 +1015,45 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="skip the conditional (rho, weight, kappa) grid",
     )
+
+    wp = sub.add_parser(
+        "whip",
+        help="write, count and use whip sheets (a spreadsheet of where members stand)",
+        description="A whip sheet is a CSV file with one row per member and a position: "
+        + ", ".join(whip.POSITIONS[:-1])
+        + ", or blank. A position is about the case: yes means the member votes to move it "
+        "forward, which is nay on a motion to table or dismiss.",
+    )
+    wsub = wp.add_subparsers(dest="whip_command", required=True)
+
+    def add_whip(
+        name: str, fn: Callable[[argparse.Namespace], int], text: str
+    ) -> argparse.ArgumentParser:
+        w = wsub.add_parser(name, help=text, description=text[0].upper() + text[1:] + ".")
+        w.add_argument("--format", choices=["text", "json"], default=argparse.SUPPRESS)
+        w.set_defaults(fn=fn)
+        return w
+
+    p = add_whip("new", cmd_whip_new, "write a blank sheet with every member of one chamber")
+    p.add_argument("composition")
+    p.add_argument("--chamber", choices=["house", "senate"], required=True)
+    p.add_argument("--out", metavar="FILE", help="write here instead of standard output")
+    p.add_argument("--force", action="store_true", help="overwrite an existing --out file")
+    p = add_whip("count", cmd_whip_count, "count a sheet at one gate and show the shortfall")
+    p.add_argument("sheet")
+    p.add_argument("--composition", required=True)
+    p.add_argument("--gate", required=True, help="for example H2 or S2")
+    p.add_argument("--rules", default="us-federal")
+    p.add_argument("--senate-tie-break", choices=["none", "pro", "con"], default="none")
+    p = add_whip("apply", cmd_whip_apply, "put a sheet's positions into a scenario")
+    p.add_argument("sheet")
+    p.add_argument("--scenario", required=True)
+    p.add_argument("--chamber", choices=["house", "senate"], required=True)
+    p.add_argument(
+        "--gate", action="append", help="only these gates (repeatable); default: every gate"
+    )
+    p.add_argument("--out", metavar="FILE", help="write here instead of standard output")
+    p.add_argument("--force", action="store_true", help="overwrite an existing --out file")
 
     p = add("schema", cmd_schema, help="write JSON schemas")
     p.add_argument("--out", default="schemas")
