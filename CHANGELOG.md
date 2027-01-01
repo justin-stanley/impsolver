@@ -7,6 +7,9 @@ All notable changes are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- A calendar page: one web page, published with the docs, that fits up to 8 cases into the 2027
+  House and Senate calendars in the browser and finds the order that finishes the most.
+  `impsolver calendar-page` builds it. The calendars are in `us-2027.yaml`, with their sources.
 - `compositions/us-120.yaml`: the members-elect of the 120th Congress, built from
   `data/results-120.csv`. It is provisional: see DATA.md. The count page now uses it.
 - A count page: one web page, published with the docs, that counts a whip sheet in the browser

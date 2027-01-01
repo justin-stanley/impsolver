@@ -206,6 +206,17 @@ Primary sources for the rows:
 Once the new Congress has voted, rebuild the roster from Voteview with the commands above and
 check the two against each other; `impsolver compare --composition A --composition B SCENARIO`
 evaluates one scenario against both.
+## Session calendars
+
+`src/impsolver/data/calendars/us-2027.yaml` holds the days each chamber is out in 2027, read on
+2026-12-26. Both schedules are tentative.
+
+- House: the Majority Leader's 2027 voting calendar, linked from the
+  [House Press Gallery](https://pressgallery.house.gov/2027-house-calendar). It marks 132 vote
+  days in 33 weeks, starting on Sunday, January 3. The file starts on Monday, January 4.
+- Senate: the [2027 schedule](https://www.senate.gov/legislative/2027_schedule.xml) on senate.gov.
+  Its Juneteenth row is dated 2026-06-18, which looks like a typo, so the file uses June 18, 2027.
+
 ## Member scores (user-supplied)
 
 impsolver does not ship, download or redistribute any third-party member scores. Their licensing

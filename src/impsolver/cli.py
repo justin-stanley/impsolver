@@ -17,6 +17,8 @@ from . import __version__, whip
 from . import alignment as alignment_mod
 from . import roster as roster_mod
 from .backtest import run_backtest
+from .calendar_page import load_calendar
+from .calendar_page import render as render_calendar_page
 from .calibrate import calibrate
 from .compare import CompareError, Comparison, PortfolioSide
 from .compare import compare as compare_plans
@@ -40,6 +42,7 @@ from .members import ResolutionError
 from .model import (
     Alignment,
     Composition,
+    CongressCalendar,
     CrossoverFixture,
     Fixture,
     Portfolio,
@@ -381,6 +384,11 @@ def cmd_whip_page(a: argparse.Namespace) -> int:
     rules = load_rules(resolve_rules(a.rules, Path.cwd() / "_"))
     page = render_count_page(load_composition(a.composition), rules, a.source)
     _write_new(a.out, page, a.force)
+    return 0
+
+
+def cmd_calendar_page(a: argparse.Namespace) -> int:
+    _write_new(a.out, render_calendar_page(load_calendar(a.calendar)), a.force)
     return 0
 
 
@@ -787,6 +795,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "portfolio": Portfolio,
     "report": PortfolioResult,
     "prior-template": PriorTemplate,
+    "calendar": CongressCalendar,
 }
 
 
@@ -1065,6 +1074,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--chamber", choices=["house", "senate"], required=True)
     p.add_argument(
         "--gate", action="append", help="only these gates (repeatable); default: every gate"
+    )
+    p.add_argument("--out", metavar="FILE", help="write here instead of standard output")
+    p.add_argument("--force", action="store_true", help="overwrite an existing --out file")
+
+    p = add(
+        "calendar-page",
+        cmd_calendar_page,
+        help="write a web page that fits cases into the session calendar in the browser",
+    )
+    p.add_argument(
+        "calendar", nargs="?", default="us-2027", help="built-in name or file (default us-2027)"
     )
     p.add_argument("--out", metavar="FILE", help="write here instead of standard output")
     p.add_argument("--force", action="store_true", help="overwrite an existing --out file")

@@ -70,6 +70,16 @@ browser: the page's security policy blocks every network request. You can also s
 open it with no connection. `impsolver whip page COMPOSITION --out count.html` builds one for
 another roster.
 
+## Fit several cases into the calendar in your browser
+
+The [calendar page](calendar/index.html) takes up to 8 cases, each with the House and Senate days
+it needs, and lays them on the published 2027 calendars. It shows which cases reach a verdict in
+time and the order that finishes the most of them. It is calendar arithmetic only: the lengths are
+yours, and it says nothing about whether a vote would pass. The Senate tries one case at a time.
+For odds, shared floor time, succession or fatigue, use
+[a portfolio](examples/portfolio.md). `impsolver calendar-page FILE` builds the page from another
+calendar.
+
 ## Count a whip sheet from the command line
 
 If you already track where members stand, you need no probabilities. Write a blank sheet, fill in

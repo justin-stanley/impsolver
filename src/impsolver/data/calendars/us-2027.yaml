@@ -1,0 +1,58 @@
+# The published 2027 session calendars. Both are tentative. A range is a run of days on which the
+# chamber is out; weekends are left out by ``weekdays``.
+schema_version: 1
+name: us-2027
+title: House and Senate session days in 2027, as published in late 2026
+start: 2027-01-04
+end: 2027-12-17
+sources:
+  - "Senate: 2027 schedule, https://www.senate.gov/legislative/2027_schedule.xml, read December 26, 2026."
+  - "House: 2027 voting calendar, House Majority Leader, https://pressgallery.house.gov/2027-house-calendar, read December 26, 2026."
+calendar:
+  house:
+    # Every weekday the House calendar does not mark for votes: 131 vote days from January 4 on.
+    recess:
+      - [2027-01-08, 2027-01-08]
+      - [2027-01-15, 2027-01-22]
+      - [2027-01-29, 2027-02-01]
+      - [2027-02-12, 2027-02-19]
+      - [2027-02-26, 2027-02-26]
+      - [2027-03-05, 2027-03-08]
+      - [2027-03-15, 2027-03-15]
+      - [2027-03-22, 2027-04-05]
+      - [2027-04-16, 2027-04-23]
+      - [2027-04-30, 2027-04-30]
+      - [2027-05-07, 2027-05-14]
+      - [2027-05-21, 2027-05-21]
+      - [2027-05-28, 2027-06-07]
+      - [2027-06-18, 2027-06-21]
+      - [2027-06-28, 2027-07-12]
+      - [2027-07-23, 2027-07-23]
+      - [2027-07-30, 2027-09-06]
+      - [2027-09-17, 2027-09-20]
+      - [2027-10-01, 2027-10-11]
+      - [2027-10-15, 2027-10-18]
+      - [2027-10-29, 2027-11-05]
+      - [2027-11-11, 2027-11-12]
+      - [2027-11-22, 2027-11-29]
+      - [2027-12-10, 2027-12-10]
+      - [2027-12-17, 2027-12-31]
+  senate:
+    recess:
+      - [2027-01-18, 2027-01-22]
+      - [2027-02-15, 2027-02-19]
+      - [2027-03-22, 2027-04-02]
+      - [2027-04-19, 2027-04-23]
+      - [2027-05-10, 2027-05-14]
+      - [2027-05-31, 2027-06-04]
+      # senate.gov prints this row as 2026-06-18, with the note "Juneteenth - Jun 19". June 19 is a
+      # Saturday in 2027, so the day off is Friday, June 18.
+      - [2027-06-18, 2027-06-18]
+      - [2027-06-28, 2027-07-09]
+      - [2027-08-02, 2027-09-10]
+      - [2027-10-01, 2027-10-01]
+      - [2027-10-11, 2027-10-15]
+      - [2027-11-11, 2027-11-12]
+      - [2027-11-22, 2027-11-26]
+      - [2027-12-20, 2027-12-31]
+  trial_saturdays: true

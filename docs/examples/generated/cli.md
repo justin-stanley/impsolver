@@ -1,13 +1,13 @@
 ```text
 usage: impsolver [-h] [--format {text,json}] [--version]
-                 {validate,init,priors,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,whip,schema,roster,align}
+                 {validate,init,priors,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,whip,calendar-page,schema,roster,align}
                  ...
 
 Counts the votes needed to impeach and remove a U.S. official, and estimates the odds of getting
 them.
 
 positional arguments:
-  {validate,init,priors,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,whip,schema,roster,align}
+  {validate,init,priors,evaluate,flips,simulate,compare,compare-plans,viability,backtest,portfolio,calibrate,score,whip,calendar-page,schema,roster,align}
     validate            validate rules, composition, scenario and portfolio files
     init                write a commented starter file (placeholder officials only)
     priors              list or show the prior templates (starting probabilities per role)
@@ -22,6 +22,7 @@ positional arguments:
     calibrate           check alignment against known crossovers
     score               score crossing predictions on crossover fixtures over a grid of settings
     whip                write, count and use whip sheets (a spreadsheet of where members stand)
+    calendar-page       write a web page that fits cases into the session calendar in the browser
     schema              write JSON schemas
     roster              build a composition from Voteview or certified results (see roster --help)
     align               fit alignment loadings from Voteview (see align --help)
@@ -320,6 +321,21 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
+```
+
+### `impsolver calendar-page`
+
+```text
+usage: impsolver calendar-page [-h] [--format {text,json}] [--out FILE] [--force] [calendar]
+
+positional arguments:
+  calendar              built-in name or file (default us-2027)
+
+options:
+  -h, --help            show this help message and exit
+  --format {text,json}
+  --out FILE            write here instead of standard output
+  --force               overwrite an existing --out file
 ```
 
 ### `impsolver schema`

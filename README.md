@@ -45,6 +45,9 @@ The [count page](https://justin-stanley.github.io/impsolver/count/) runs in your
 paste a spreadsheet of where members stand and it shows how many votes are missing and who is
 undecided. It sends nothing anywhere.
 
+The [calendar page](https://justin-stanley.github.io/impsolver/calendar/) fits up to 8 cases into
+the published 2027 House and Senate calendars and shows which ones finish in time, and when.
+
 ## Install
 
 Requires Python 3.12 or later (CI tests 3.12 and 3.13). Runs offline.

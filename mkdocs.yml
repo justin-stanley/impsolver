@@ -52,6 +52,7 @@ exclude_docs: |
 not_in_nav: |
   demo/
   count/
+  calendar/
 
 nav:
   - Home: index.md
@@ -80,4 +81,5 @@ nav:
       - Contributing: contributing.md
       - Changelog: changelog.md
   - Count votes: count/index.html
+  - Plan the calendar: calendar/index.html
   - Demo planning page: demo/index.html

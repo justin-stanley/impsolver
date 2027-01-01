@@ -31,6 +31,10 @@ jobs:
           mkdir -p docs/count
           uv run impsolver whip page compositions/us-120.yaml --out docs/count/index.html \
             --source "Members-elect of the 120th Congress. House: Clerk of the House, unofficial list, December 17, 2026. Senate: members-elect as of December 10, 2026, to be checked against senate.gov once sworn in. Changes since then are not included."
+      - name: Build the calendar page
+        run: |
+          mkdir -p docs/calendar
+          uv run impsolver calendar-page --out docs/calendar/index.html
       - name: Run the worked examples so their numbers cannot go stale
         run: uv run python docs/examples/run_examples.py --check
       - run: uv run mkdocs build --strict
