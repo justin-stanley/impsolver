@@ -34,7 +34,13 @@ GATE_NAMES = {
     "S2": "Senate: conviction (2/3)",
     "S3": "Senate: disqualification",
 }
-CLASS_WORDS = {"P": "counted PRO", "U": "uncertain", "C": "counted CON", "A": "absent"}
+CLASS_WORDS = {
+    "P": "counted PRO",
+    "U": "uncertain",
+    "C": "counted CON",
+    "A": "absent",
+    "N": "answering present",
+}
 GROUP_MIN = 4  # identical neighbours in the member list are folded into one row from this size
 ABSENCE_STEPS = 6
 
@@ -174,14 +180,28 @@ _SEG_STYLE = {
     "U": 'fill="none" stroke="var(--ink)" stroke-dasharray="4 3"',
     "C": 'fill="var(--muted)" stroke="var(--panel)"',
     "A": 'fill="none" stroke="var(--muted)" stroke-dasharray="1 3"',
+    "N": 'fill="none" stroke="var(--muted)"',
 }
-_SEG_TEXT = {"P": "var(--bg)", "U": "var(--ink)", "C": "var(--bg)", "A": "var(--muted)"}
+_SEG_TEXT = {
+    "P": "var(--bg)",
+    "U": "var(--ink)",
+    "C": "var(--bg)",
+    "A": "var(--muted)",
+    "N": "var(--ink)",
+}
 
 
 def _segments(g: GateDetail) -> list[tuple[str, str, int]]:
-    """(class letter, bloc, count) in strip order: PRO, uncertain, CON, absent, vacant."""
+    """(class letter, bloc, count) in strip order: PRO, uncertain, CON, answering present, absent,
+    vacant."""
     out: list[tuple[str, str, int]] = []
-    for letter, field in (("P", "pro"), ("U", "uncertain"), ("C", "con"), ("A", "absent")):
+    for letter, field in (
+        ("P", "pro"),
+        ("U", "uncertain"),
+        ("C", "con"),
+        ("N", "answer_present"),
+        ("A", "absent"),
+    ):
         out += [(letter, b.bloc, getattr(b, field)) for b in g.blocs if getattr(b, field)]
     if g.vacancies:
         out.append(("A", "vacant", g.vacancies))
@@ -199,6 +219,8 @@ def tally_summary(g: GateDetail) -> str:
     else:
         where = f"{-gap} over the line at the minimum" if gap < 0 else "exactly at the line"
     text = f"{pro} counted PRO, {unc} uncertain, {con} counted CON"
+    if g.answer_present:
+        text += f", {g.answer_present} answering present"
     if absent or g.vacancies:
         text += f", {absent} absent, {g.vacancies} vacant"
     return f"{text}; {g.required} needed; {where}."
@@ -336,9 +358,15 @@ def count_curve(g: GateDetail, sim: SimGate | None) -> str:
 
 
 def bloc_table(g: GateDetail) -> str:
+
+    def answer_cell(n: int) -> str:
+        return f"<td class=num>{n}</td>" if g.answer_present else ""
+
+    answer_head = "<th scope=col class=num>Answering present</th>" if g.answer_present else ""
     rows = "".join(
         f"<tr><th scope=row>{e(b.bloc)}</th><td class=num>{b.seats}</td><td class=num>{b.pro}</td>"
-        f"<td class=num>{b.uncertain}</td><td class=num>{b.con}</td><td class=num>{b.absent}</td>"
+        f"<td class=num>{b.uncertain}</td><td class=num>{b.con}</td>"
+        f"{answer_cell(b.answer_present)}<td class=num>{b.absent}</td>"
         f"<td class=num>{b.expected_pro:.1f}</td></tr>"
         for b in g.blocs
     )
@@ -347,7 +375,8 @@ def bloc_table(g: GateDetail) -> str:
     exp = sum(b.expected_pro for b in g.blocs)
     rows += (
         f"<tr><th scope=row>Total</th><td class=num>{tot[0]}</td><td class=num>{tot[1]}</td>"
-        f"<td class=num>{tot[2]}</td><td class=num>{tot[3]}</td><td class=num>{absent}</td>"
+        f"<td class=num>{tot[2]}</td><td class=num>{tot[3]}</td>"
+        f"{answer_cell(g.answer_present)}<td class=num>{absent}</td>"
         f"<td class=num>{exp:.1f}</td></tr>"
     )
     vac = f" {g.vacancies} seat(s) are vacant and in no row." if g.vacancies else ""
@@ -356,7 +385,7 @@ def bloc_table(g: GateDetail) -> str:
         f"cutoffs. Expected PRO is the sum of the supplied probabilities.{vac}</caption>"
         "<tr><th scope=col>Bloc</th><th scope=col class=num>Members</th>"
         "<th scope=col class=num>Counted PRO</th><th scope=col class=num>Uncertain</th>"
-        "<th scope=col class=num>Counted CON</th><th scope=col class=num>Absent</th>"
+        f"<th scope=col class=num>Counted CON</th>{answer_head}<th scope=col class=num>Absent</th>"
         f"<th scope=col class=num>Expected PRO</th></tr>{rows}</table>"
     )
 
@@ -365,11 +394,15 @@ def bloc_table(g: GateDetail) -> str:
 
 
 def _ranked(g: GateDetail, case: CaseGates) -> list[int]:
-    """Present members, most to least likely PRO (ties by id); absent members last."""
+    """Voting members, most to least likely PRO (ties by id); then those answering present,
+    then absent members."""
     ids = case.rosters[g.chamber].ids
-    present = sorted((i for i, k in enumerate(g.cls) if k != "A"), key=lambda i: (-g.p[i], ids[i]))
+    present = sorted(
+        (i for i, k in enumerate(g.cls) if k not in "AN"), key=lambda i: (-g.p[i], ids[i])
+    )
     absent = [i for i, k in enumerate(g.cls) if k == "A"]
-    return present + absent
+    answering = [i for i, k in enumerate(g.cls) if k == "N"]
+    return present + answering + absent
 
 
 def member_svg(g: GateDetail, case: CaseGates, cutoffs: tuple[float, float]) -> str:
@@ -383,7 +416,7 @@ def member_svg(g: GateDetail, case: CaseGates, cutoffs: tuple[float, float]) -> 
 
     bins: dict[int, list[int]] = {}
     for i, k in enumerate(g.cls):
-        if k != "A":
+        if k not in "AN":
             bins.setdefault(round(100 * g.p[i]), []).append(i)
     most = max((len(v) for v in bins.values()), default=1)
     parts = [
@@ -492,7 +525,7 @@ def member_list(g: GateDetail, case: CaseGates, sim: SimGate | None = None) -> s
             k += 1
         run = order[j : k + 1]
         i0 = run[0]
-        present = g.cls[i0] != "A"
+        present = g.cls[i0] not in "AN"
         first = rank + 1 if present else 0
         if present:
             rank += len(run)
@@ -536,7 +569,7 @@ def member_list(g: GateDetail, case: CaseGates, sim: SimGate | None = None) -> s
 
 
 def required_with_absences(g: GateDetail, absent: int) -> int:
-    """Votes PRO needs at this gate when ``absent`` more of the present members are away."""
+    """Votes PRO needs at this gate when ``absent`` more of the voting members are away."""
     rule = ThresholdRule(
         kind=g.rule.kind,  # type: ignore[arg-type]
         p=g.rule.p,
@@ -546,17 +579,18 @@ def required_with_absences(g: GateDetail, absent: int) -> int:
     return required_pro(
         rule,
         g.rule.direction,  # type: ignore[arg-type]
-        max(0, g.present - absent),
-        0,
+        max(0, g.present - g.answer_present - absent),
+        g.answer_present,
         g.base,
         g.rule.tie_break,
     )
 
 
 def threshold_steps(g: GateDetail) -> str:
-    cols = range(min(ABSENCE_STEPS, g.present + 1))
+    voting = g.present - g.answer_present
+    cols = range(min(ABSENCE_STEPS, voting + 1))
     head = "".join(f"<th scope=col class=num>{k}</th>" for k in cols)
-    present = "".join(f"<td class=num>{g.present - k}</td>" for k in cols)
+    present = "".join(f"<td class=num>{voting - k}</td>" for k in cols)
     need = "".join(f"<td class=num>{required_with_absences(g, k)}</td>" for k in cols)
     return (
         "<table><caption class=note style='text-align:left'>How the line moves when more members "
@@ -599,7 +633,7 @@ def gate_panel(
             pc = sim.present_count
             needs = [required_with_absences(g, g.present - int(v)) for v in (pc.p5, pc.p95)]
             facts += (
-                f" Attendance is drawn at random: {pc.p5:.0f} to {pc.p95:.0f} members vote "
+                f" Attendance is drawn at random: {pc.p5:.0f} to {pc.p95:.0f} members are present "
                 f"(5 to 95% range), so the votes needed range from {min(needs)} to {max(needs)}."
             )
     facts += "</p>"

@@ -45,6 +45,20 @@ ranges and Beta priors. How each command uses these forms is in
 [uncertain priors](../methodology/model.md#uncertain-priors). Member `p_pro` values in a
 composition are always numbers.
 
+## Members answering "present"
+
+`present_votes` maps member ids to the stages where they answer "present" rather than vote; `"*"`
+means every stage:
+
+```yaml
+present_votes:
+  A000001: [H1]
+  B000002: ["*"]
+```
+
+They count toward the quorum and two-thirds of those present, but on neither side
+([the gates](../methodology/gates.md)). An unknown stage is an error; an unknown member is a warning.
+
 ## Prior templates
 
 A prior template (`schemas/prior-template.schema.json`) is a starting point for a scenario's

@@ -285,6 +285,10 @@ class Scenario(Strict):
     seed: int = 0
     shifts: list[Shift] = []
     committee_reports: bool = False
+    # Members who answer "present" instead of voting yea or nay: member id -> stage ids, or "*" for
+    # every stage. They count toward the quorum, and toward "two-thirds of those present" when the
+    # rule says so, but not toward either side. Any probability they carry is ignored there.
+    present_votes: dict[str, list[str]] = {}
     alignment: str | None = None
     alignment_weight: float = Field(default=1.0, ge=0.0, le=1.0)
     # Per-chamber multiplier on alignment_weight. The Senate defaults to 0: the 2021 calibration

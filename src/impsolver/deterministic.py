@@ -47,7 +47,7 @@ def pivot_list(
     nonpro: npt.NDArray[np.bool_],
     short: int,
 ) -> list[PivotMember]:
-    """Present non-PRO members at ``stage``, highest supplied p first (ties by id).
+    """Voting non-PRO members at ``stage``, highest supplied p first (ties by id).
 
     The list covers ``short + PIVOT_EXTRA`` members, capped at ``PIVOT_CAP``. It describes the
     members nearest the threshold under the user's probabilities; it does not suggest anyone.
@@ -82,7 +82,10 @@ def evaluate_article(prep: Prepared, article: str, path: Path) -> DeterministicA
         # and as CON only if the high bound is under the low cutoff.
         p_low = prep.probs(st.chamber, st.id, article, bound="low") if uncertain else p
         p_high = prep.probs(st.chamber, st.id, article, bound="high") if uncertain else p
-        present = prep.present_mask(st.chamber)
+        in_chamber = prep.present_mask(st.chamber)
+        answers = prep.answers_present_mask(st.chamber, st.id)
+        n_answer = int(answers.sum())
+        present = in_chamber & ~answers  # those voting yea or nay
         is_pro = present & (p_low >= hi)
         is_con = present & (p_high <= lo)
         is_unc = present & ~is_pro & ~is_con
@@ -91,13 +94,15 @@ def evaluate_article(prep: Prepared, article: str, path: Path) -> DeterministicA
         pro_max = pro_min + int(is_unc.sum())
         base = membership_base(st.rule, body.seats, body.vacancies)
         tie = tie_mode(st, prep.scenario.senate_tie_break)
-        need = required_pro(st.rule, st.pass_direction, voting, 0, base, tie)
+        need = required_pro(st.rule, st.pass_direction, voting, n_answer, base, tie)
         verdict: Verdict
-        if not has_quorum(voting, body.sworn):
+        if not has_quorum(voting + n_answer, body.sworn):
             verdict = "NO_QUORUM"
-        elif pro_wins(st.rule, st.pass_direction, pro_min, voting - pro_min, 0, base, tie):
+        elif pro_wins(st.rule, st.pass_direction, pro_min, voting - pro_min, n_answer, base, tie):
             verdict = "PASS"
-        elif not pro_wins(st.rule, st.pass_direction, pro_max, voting - pro_max, 0, base, tie):
+        elif not pro_wins(
+            st.rule, st.pass_direction, pro_max, voting - pro_max, n_answer, base, tie
+        ):
             verdict = "FAIL"
         else:
             verdict = "CONTESTED"
@@ -114,7 +119,8 @@ def evaluate_article(prep: Prepared, article: str, path: Path) -> DeterministicA
                 pro_min=pro_min,
                 pro_max=pro_max,
                 uncertain=int(is_unc.sum()),
-                absent=int((~present).sum()) + body.vacancies,
+                absent=int((~in_chamber).sum()) + body.vacancies,
+                answer_present=n_answer,
                 required=need,
                 verdict=verdict,
                 short_at_min=max(0, need - pro_min),

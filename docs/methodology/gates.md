@@ -25,6 +25,14 @@ reported as `NO_QUORUM`, not as a failure on the merits.
 2/3 of 100 is 67, of 99 is 66, of 54 is 36. `evaluate` uses the roster's attendance; to let
 attendance vary, set `attendance: random` and simulate (see [the probability model](model.md#attendance)).
 
+**Answering present.** A scenario's `present_votes` lists members who answer "present" instead of
+voting, and at which gates. They count toward the quorum and toward two-thirds of those present,
+but not as a yea or a nay, so at a majority vote they lower the number needed. On September 15,
+2026, 47 House members answered present on tabling H.Res. 1486
+([roll call 298](https://clerk.house.gov/evs/2026/roll298)): of 379 yeas and nays, 190 nays would
+have defeated the motion, where 213 would have been needed had all 426 voted. `flips` never picks
+a member answering present, though one of them voting PRO would also close the gap.
+
 **Presiding officer.** For a presidential trial the Chief Justice presides at S2; otherwise the
 President pro tempore or the Vice President. How an exact tie on a Senate majority vote (S1, S3)
 is resolved in an impeachment trial is not settled in the rules file. The scenario input

@@ -47,6 +47,8 @@ def check_references(rules: RuleSet, comp: Composition, scenario: Scenario) -> l
         stage_keys(f"party_priors.{bloc}", table)
     for mid, table in scenario.overrides.items():
         stage_keys(f"overrides.{mid}", table)
+    for mid, listed in scenario.present_votes.items():
+        stage_keys(f"present_votes.{mid}", dict.fromkeys(listed))
     for body in comp.bodies.values():
         for m in body.roster:
             stage_keys(f"member {m.id} p_pro", m.p_pro)
@@ -62,6 +64,10 @@ def check_references(rules: RuleSet, comp: Composition, scenario: Scenario) -> l
     warnings = [
         f"override for {mid} matches no member of composition {comp.name}"
         for mid in sorted(set(scenario.overrides) - ids)
+    ]
+    warnings += [
+        f"present_votes names {mid}, who is no member of composition {comp.name}"
+        for mid in sorted(set(scenario.present_votes) - ids)
     ]
     warnings += [
         f"party_priors bloc {b} matches no member of composition {comp.name}"
@@ -157,6 +163,15 @@ class Prepared:
 
     def present_mask(self, chamber: Chamber) -> npt.NDArray[np.bool_]:
         return np.array([m.attendance == "present" for m in self.members(chamber)], dtype=bool)
+
+    def answers_present_mask(self, chamber: Chamber, stage: str) -> npt.NDArray[np.bool_]:
+        """Members in the chamber who answer "present" at ``stage`` (``present_votes``)."""
+        listed = self.scenario.present_votes
+        named = [
+            any(s in (stage, STAR) for s in listed.get(m.id, ())) for m in self.members(chamber)
+        ]
+        mask: npt.NDArray[np.bool_] = self.present_mask(chamber) & np.array(named, dtype=bool)
+        return mask
 
     def absence_rates(self, chamber: Chamber) -> npt.NDArray[np.float64]:
         """Per-member chance of missing a vote, used when ``attendance`` is ``random``.

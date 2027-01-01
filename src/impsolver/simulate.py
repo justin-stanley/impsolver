@@ -14,6 +14,8 @@ preserved because the variance of u_ig is 1.
 With ``attendance: random``, each present member is also absent in a draw with their missed-vote
 rate, independently of everything else. One attendance draw covers every gate of a chamber.
 Absent members leave the votes cast, the two-thirds-of-present denominator and the quorum count.
+Members listed in ``present_votes`` answer "present" at the gates named there: they stay in the
+quorum count and the two-thirds-of-present denominator but are on neither side.
 Absences come from a second generator seeded from the same seed, so the vote draws are exactly
 those of the fixed-attendance run (common random numbers).
 
@@ -117,6 +119,8 @@ class ChamberModel:
     seats: int
     vacancies: int
     p_absent: FloatArr | None = None  # [n]; None means fixed attendance
+    # [g, n]: members answering "present" at each gate; None when nobody does.
+    answers: npt.NDArray[np.bool_] | None = None
 
     def draw_absent(self, rng: np.random.Generator, m: int) -> npt.NDArray[np.bool_] | None:
         """Boolean ABSENT array [draws, n], or None when attendance is fixed."""
@@ -185,6 +189,7 @@ def chamber_models(
         if prep.scenario.attendance == "random":
             rates = prep.absence_rates(chamber)[mask]
             absent = rates if rates.any() else None
+        answers = np.vstack([prep.answers_present_mask(chamber, s.id)[mask] for s in sts])
         out[chamber] = ChamberModel(
             chamber,
             sts,
@@ -197,6 +202,7 @@ def chamber_models(
             body.seats,
             body.vacancies,
             absent,
+            answers if answers.any() else None,
         )
     return out
 
@@ -272,6 +278,8 @@ def run_raw(
             if absent is not None:
                 votes &= ~absent[None, :, :]
                 n_in -= absent.sum(axis=1)
+            if cm.answers is not None:
+                votes &= ~cm.answers[:, None, :]
             gate_pro = votes.sum(axis=2)
             quorum = has_quorum(n_in, cm.seats - cm.vacancies)
             for g, st in enumerate(cm.stages):
@@ -281,19 +289,26 @@ def run_raw(
                 base = membership_base(st.rule, cm.seats, cm.vacancies)
                 zero = np.zeros(m, dtype=np.int64)
                 tie = tie_mode(st, prep.scenario.senate_tie_break)
-                con = n_in - gate_pro[g]
-                wins = pro_wins(st.rule, st.pass_direction, gate_pro[g], con, zero, base, tie)
+                n_ans = zero  # members answering "present", per draw
+                if cm.answers is not None:
+                    ans = cm.answers[g]
+                    here = ans[None, :] if absent is None else ans & ~absent
+                    n_ans = zero + here.sum(axis=1)
+                con = n_in - n_ans - gate_pro[g]
+                wins = pro_wins(st.rule, st.pass_direction, gate_pro[g], con, n_ans, base, tie)
                 passed[k, done : done + m] = wins & quorum
                 if decisive:
                     # One PRO vote fewer loses a won gate; one more wins a lost one.
                     lose = ~pro_wins(
-                        st.rule, st.pass_direction, gate_pro[g] - 1, con + 1, zero, base, tie
+                        st.rule, st.pass_direction, gate_pro[g] - 1, con + 1, n_ans, base, tie
                     )
                     gain = pro_wins(
-                        st.rule, st.pass_direction, gate_pro[g] + 1, con - 1, zero, base, tie
+                        st.rule, st.pass_direction, gate_pro[g] + 1, con - 1, n_ans, base, tie
                     )
                     v = votes[g]
                     other = ~v if absent is None else ~v & ~absent
+                    if cm.answers is not None:
+                        other = other & ~cm.answers[g]
                     hits = (v & (wins & lose)[:, None]).sum(axis=0)
                     hits += (other & (~wins & gain)[:, None]).sum(axis=0)
                     dec[st.id][masks[ch]] += hits

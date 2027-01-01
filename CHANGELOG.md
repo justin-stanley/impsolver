@@ -7,6 +7,9 @@ All notable changes are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- `present_votes` in a scenario: members who answer "present" at the gates you name. They count
+  toward the quorum and two-thirds of those present but on neither side, in `evaluate`, `flips`,
+  `simulate`, portfolios and the planning page. Results are unchanged when it is not used.
 - Prior templates: named starting probabilities for a scenario's `party_priors`, given per role
   (`pro`, `con`, `other`) rather than per party. Five are built in: `party-line`,
   `few-crossovers`, `contested`, `bipartisan` and `unknown`. `impsolver priors` lists them and
